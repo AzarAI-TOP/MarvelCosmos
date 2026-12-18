@@ -144,6 +144,7 @@ export function buildGraph(scene, camera, data) {
       id: c.id, role: "char", data: c, mesh, mat, label, labelMat: lmat,
       pos, vel: new THREE.Vector3(), target: pos.clone(),
       opacity: 1, opacityTarget: 1, labelY: -1.95, bobPhase: i * 1.7,
+      scaleMul: 1, scaleCur: 1, baseScale: 1.12,
     });
     byId.set(c.id, nodes[nodes.length - 1]);
   });
@@ -172,6 +173,7 @@ export function buildGraph(scene, camera, data) {
       id: m.id, role: "movie", data: m, mesh, mat, label, labelMat: lmat,
       pos, vel: new THREE.Vector3(), target: pos.clone(),
       opacity: 1, opacityTarget: 1, labelY: -1.9, bobPhase: i * 1.3,
+      scaleMul: 1, scaleCur: 1, baseScale: 0.95,
     });
     byId.set(m.id, nodes[nodes.length - 1]);
   });
@@ -277,6 +279,9 @@ export function buildGraph(scene, camera, data) {
 
         // 位置
         n.mesh.position.copy(n.pos);
+        // 缩放 (聚焦放大平滑过渡)
+        n.scaleCur += (n.scaleMul - n.scaleCur) * (1 - Math.exp(-5 * dt));
+        n.mesh.scale.setScalar(n.baseScale * n.scaleCur);
         // 电影节点轻微浮动
         if (n.role === "movie") {
           n.mesh.position.y += Math.sin(t * 0.8 + n.bobPhase) * 0.08;
@@ -304,7 +309,9 @@ export function buildGraph(scene, camera, data) {
         glow.position.copy(p);
         ring.lookAt(camera.position);
         const pulse = 1 + Math.sin(t * 4.2) * 0.06;
-        ring.scale.setScalar(pulse);
+        // 角色聚焦放大后光环同步放大
+        const ringBase = focused.role === "char" ? focused.scaleCur * 1.34 : 1;
+        ring.scale.setScalar(pulse * ringBase);
         wire.scale.setScalar(1.5 * pulse);
       } else if (focused && !focused.mesh.visible) {
         ring.visible = false; wire.visible = false; glow.visible = false;

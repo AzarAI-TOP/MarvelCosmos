@@ -101,7 +101,7 @@ html, body {
 /* ---------- 右侧详情面板 (25%) ---------- */
 #panel {
   position: fixed; top: 0; right: 0; height: 100%;
-  width: 25vw; min-width: 330px; max-width: 460px;
+  width: 25vw; min-width: 260px; max-width: 460px;
   background: var(--card);
   backdrop-filter: blur(22px) saturate(1.15);
   -webkit-backdrop-filter: blur(22px) saturate(1.15);

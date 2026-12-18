@@ -93,6 +93,7 @@ function computeTargets() {
     });
     for (const n of graph.nodes) {
       if (!set.has(n.id) && n.id !== focusId) n.opacityTarget = 0;
+      n.scaleMul = n.id === focusId ? 1.55 : 1;  // 聚焦角色放大
     }
   } else if (mode === 'chain') {
     const ms = moviesOfSeries(movieById[focusId].series);
@@ -105,9 +106,13 @@ function computeTargets() {
     });
     for (const n of graph.nodes) {
       if (!set.has(n.id)) n.opacityTarget = 0;
+      n.scaleMul = 1;
     }
   } else {
-    for (const n of graph.nodes) n.opacityTarget = 1;
+    for (const n of graph.nodes) {
+      n.opacityTarget = 1;
+      n.scaleMul = 1;
+    }
   }
 }
 
@@ -149,7 +154,10 @@ function enterChain(id) {
   computeTargets();
   setEdgesFor();
   graph.highlight(graph.byId.get(id), 'movie');
-  // 1D 链: 按水平方向适配 (垂直只需容纳节点与标签)
+  // 1D 链: 相机转正对链的方向, 时间线在屏幕上水平展开
+  controls._th = Math.PI / 2;
+  controls._ph = 1.38;
+  // 按水平方向适配 (垂直只需容纳节点与标签)
   const vFov = camera.fov * Math.PI / 180;
   const hFov = 2 * Math.atan(Math.tan(vFov / 2) * camera.aspect);
   const dh = (halfLen + 1.4) / Math.sin(hFov / 2);
