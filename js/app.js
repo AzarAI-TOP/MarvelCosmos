@@ -267,6 +267,7 @@ setInterval(() => {
 }, 50);
 
 // ---------- 调试 / QA 钩子 ----------
+console.log('[MarvelCosmos] ready · mode=' + mode + ' · nodes=' + graph.nodes.length);
 window.__errs = [];
 window.addEventListener('error', (e) => window.__errs.push(`ERR: ${e.message} @${(e.filename || '').split('/').pop()}:${e.lineno}`));
 window.addEventListener('unhandledrejection', (e) => window.__errs.push(`REJ: ${e.reason}`));
