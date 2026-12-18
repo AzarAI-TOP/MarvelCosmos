@@ -3,9 +3,9 @@
 // 仅 76 个节点, 直接全对计算, 零依赖
 // ============================================================
 
-const REPULSION = 0.8;      // 库仑斥力常数 (F = k / d²)
-const REPULSION_CAP = 4;    // 单对斥力上限, 防止爆炸
-const CENTER_K = 0.008;     // 向心引力系数
+const REPULSION = 1.2;      // 库仑斥力常数 (F = k / d²)
+const REPULSION_CAP = 6;    // 单对斥力上限, 防止爆炸
+const CENTER_K = 0.0035;    // 向心引力系数
 const DAMPING = 0.9;        // 每次迭代的速度衰减
 const MAX_SPEED = 0.9;      // 速度上限
 

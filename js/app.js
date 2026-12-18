@@ -15,8 +15,8 @@ import { openCharacter, openMovie, closePanel } from './panel.js';
 
 const CHAR_EDGE_COLOR = 0x3a4a68;   // 出演连线 (暗蓝, 加色混合)
 const STAR_EDGE_COLOR = 0xff6b6b;   // 角色星状连线 (暖红)
-const CHAIN_SPACING = 4.8;          // 时间线节点间距
-const STAR_RADIUS = 6.4;            // 星状网络半径
+const CHAIN_SPACING = 5.8;          // 时间线节点间距
+const STAR_RADIUS = 7.2;            // 星状网络半径
 
 const canvas = document.getElementById('c');
 const hudStats = document.getElementById('hud-stats');
@@ -29,8 +29,8 @@ const graph = buildGraph(scene, camera, { SERIES, MOVIES, CHARACTERS, seriesById
 
 // ---------- 力导向物理 ----------
 const sim = new Sim(graph.nodes);
-for (const [a, b] of seriesEdges()) sim.addSpring(graph.byId.get(a), graph.byId.get(b), 4.4, 0.05);
-for (const [a, b] of charEdges()) sim.addSpring(graph.byId.get(a), graph.byId.get(b), 5.4, 0.03);
+for (const [a, b] of seriesEdges()) sim.addSpring(graph.byId.get(a), graph.byId.get(b), 5.8, 0.05);
+for (const [a, b] of charEdges()) sim.addSpring(graph.byId.get(a), graph.byId.get(b), 7.2, 0.03);
 sim.reset();
 sim.warm(700, 0.12);
 
@@ -168,7 +168,7 @@ function enterChain(id) {
   const vFov = camera.fov * Math.PI / 180;
   const hFov = 2 * Math.atan(Math.tan(vFov / 2) * camera.aspect);
   const dh = (halfLen + 1.4) / Math.sin(hFov / 2);
-  const dv = 5.5 / Math.sin(vFov / 2);
+  const dv = 6.5 / Math.sin(vFov / 2);
   const target = graph.byId.get(id).target.clone();
   controls.focus(target, Math.max(dh, dv), 1.05);
   openMovie(movieById[id], { onCharClick: enterCharacter });

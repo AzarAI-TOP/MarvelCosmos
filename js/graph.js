@@ -182,7 +182,7 @@ export function buildGraph(scene, camera, data) {
       specular: new THREE.Color(0x666677), shininess: 42,
     });
     const mesh = new THREE.Mesh(DIAMOND_GEO, mat);
-    mesh.scale.setScalar(0.95);
+    mesh.scale.setScalar(1.5);
     scene.add(mesh);
 
     const { tex, aspect } = makeLabelTexture(`${m.cn} ${m.year}`);
@@ -196,7 +196,7 @@ export function buildGraph(scene, camera, data) {
       id: m.id, role: "movie", data: m, mesh, mat, label, labelMat: lmat,
       pos, vel: new THREE.Vector3(), target: pos.clone(),
       opacity: 1, opacityTarget: 1, labelY: -1.9, bobPhase: i * 1.3,
-      scaleMul: 1, scaleCur: 1, baseScale: 0.95,
+      scaleMul: 1, scaleCur: 1, baseScale: 1.5,
     });
     byId.set(m.id, nodes[nodes.length - 1]);
   });
@@ -314,7 +314,7 @@ export function buildGraph(scene, camera, data) {
         // 标签跟随, 偏移随当前尺寸动态变化 (角色盘: 避开光环; 电影: 避开线框)
         n.label.position.copy(n.mesh.position);
         const wr = n.baseScale * (n.sizeFactor || 1) * n.scaleCur;
-        n.label.position.y -= n.role === "char" ? wr * 1.18 + 0.85 : wr * 1.5 + 0.7;
+        n.label.position.y -= n.role === "char" ? wr * 1.18 + 0.85 : wr * 1.35 + 0.75;
       }
 
       // 连线位置 (单次绘制全部边)
@@ -336,12 +336,12 @@ export function buildGraph(scene, camera, data) {
         glow.position.copy(p);
         ring.lookAt(camera.position);
         const pulse = 1 + Math.sin(t * 4.2) * 0.06;
-        // 光环跟随节点尺寸 (头像盘放大后同步)
+        // 光环/线框跟随节点尺寸
         const ringBase = focused.role === "char"
           ? (focused.scaleCur * (focused.sizeFactor || 1) * focused.baseScale) * 1.18 / 1.5
           : 1;
         ring.scale.setScalar(pulse * ringBase);
-        wire.scale.setScalar(1.5 * pulse);
+        wire.scale.setScalar(pulse * (focused.scaleCur * (focused.sizeFactor || 1) * focused.baseScale) * 1.3);
       } else if (focused && !focused.mesh.visible) {
         ring.visible = false; wire.visible = false; glow.visible = false;
       }
@@ -353,7 +353,7 @@ export function buildGraph(scene, camera, data) {
       let best = null, bestD = Infinity;
       for (const n of nodes) {
         if (!n.mesh.visible) continue;
-        if (raycaster.ray.distanceToPoint(n.pos) < 1.6) {
+        if (raycaster.ray.distanceToPoint(n.pos) < 2.0) {
           const dc = n.pos.distanceToSquared(camera.position);
           if (dc < bestD) { bestD = dc; best = n; }
         }

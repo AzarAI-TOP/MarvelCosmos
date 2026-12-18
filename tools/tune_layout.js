@@ -13,8 +13,8 @@ function measure() {
     pos: new THREE.Vector3(), vel: new THREE.Vector3(),
   }));
   const sim = new Sim(nodes);
-  for (const [a, b] of seriesEdges()) sim.addSpring(nodes[movieIdx.get(a)], nodes[movieIdx.get(b)], 4.4, 0.05);
-  for (const [a, b] of charEdges()) sim.addSpring(nodes[movieIdx.get(a)], nodes[charIdx.get(b)], 5.4, 0.03);
+  for (const [a, b] of seriesEdges()) sim.addSpring(nodes[movieIdx.get(a)], nodes[movieIdx.get(b)], 5.8, 0.05);
+  for (const [a, b] of charEdges()) sim.addSpring(nodes[movieIdx.get(a)], nodes[charIdx.get(b)], 7.2, 0.03);
   sim.reset();
   sim.warm(700, 0.12);
 
