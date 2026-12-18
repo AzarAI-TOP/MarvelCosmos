@@ -233,12 +233,20 @@ controls._ph = 1.12;
 updateUI();
 
 // ---------- 主循环 ----------
-let last = performance.now();
+// rAF 为主驱动; 看门狗: 若 rAF 被节流/停摆 (离屏页、节流环境),
+// 距上次循环超过 100ms 时由 setInterval 接管驱动 (~20fps 保底)
+let lastRun = 0;
+let last = 0;
+let frames = 0;
+let dtSum = 0;
 function loop(now) {
-  requestAnimationFrame(loop);
+  if (now - lastRun < 12) { requestAnimationFrame(loop); return; }
+  lastRun = now;
+  frames++;
   let dt = (now - last) / 1000;
   last = now;
-  dt = Math.min(dt, 0.05);
+  dt = Math.min(dt, 0.1);
+  dtSum += dt;
 
   if (mode === 'overview') {
     const h = dt / 3;
@@ -251,8 +259,12 @@ function loop(now) {
   controls.update(dt);
   stars.rotation.y += dt * 0.006;
   renderer.render(scene, camera);
+  requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
+setInterval(() => {
+  if (performance.now() - lastRun > 100) loop(performance.now());
+}, 50);
 
 // ---------- 调试 / QA 钩子 ----------
 window.__errs = [];
@@ -273,6 +285,8 @@ window.__app = {
     radius: Math.round(controls.radius * 10) / 10,
     panelOpen: document.getElementById('panel').classList.contains('open'),
     panelText: (inner0() || '').slice(0, 120),
+    frames,
+    dtSum: Math.round(dtSum * 100) / 100,
     errors: window.__errs.slice(),
   }),
 };
