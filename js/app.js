@@ -62,6 +62,7 @@ function bboxRadius(nodes) {
 // ---------- 模式 ----------
 let mode = 'overview';
 let focusId = null;
+const undoStack = []; // 历史栈: {mode, focusId}, 点击同一节点时弹栈平滑返回
 
 function setSeriesPairColors() {
   return seriesEdges().map(([a, b]) => {
@@ -142,9 +143,13 @@ function updateUI() {
 }
 
 // ---------- 模式切换 ----------
-function enterCharacter(id) {
+function enterCharacter(id, fromUndo = false) {
+  if (!fromUndo) undoStack.push({ mode, focusId });
   mode = 'character';
   focusId = id;
+  // 星状环在 xz 平面, 恢复标准俯视角观察
+  controls._th = 0.9;
+  controls._ph = 1.15;
   computeTargets();
   setEdgesFor();
   graph.highlight(graph.byId.get(id), 'char');
@@ -153,7 +158,8 @@ function enterCharacter(id) {
   updateUI();
 }
 
-function enterChain(id) {
+function enterChain(id, fromUndo = false) {
+  if (!fromUndo) undoStack.push({ mode, focusId });
   mode = 'chain';
   focusId = id;
   const ms = moviesOfSeries(movieById[id].series);
@@ -175,7 +181,16 @@ function enterChain(id) {
   updateUI();
 }
 
+/** 点击同一节点: 弹栈平滑返回上一层状态 */
+function undoFocus() {
+  const prev = undoStack.pop();
+  if (!prev || prev.mode === 'overview') enterOverview();
+  else if (prev.mode === 'character') enterCharacter(prev.focusId, true);
+  else enterChain(prev.focusId, true);
+}
+
 function enterOverview() {
+  undoStack.length = 0;
   mode = 'overview';
   focusId = null;
   computeTargets();
@@ -208,6 +223,9 @@ canvas.addEventListener('pointermove', (e) => {
     tooltip.textContent = node.role === 'char'
       ? `${node.data.cn} · 角色`
       : `${node.data.cn} (${node.data.year}) · ${seriesById[node.data.series].name}系列`;
+    if (node.id === focusId && mode !== 'overview') {
+      tooltip.textContent += ' · 再次点击返回';
+    }
     tooltip.style.left = `${e.clientX}px`;
     tooltip.style.top = `${e.clientY - 16}px`;
   } else {
@@ -226,8 +244,14 @@ canvas.addEventListener('pointerup', (e) => {
   );
   const node = graph.pick(camera, ndc);
   if (node) {
-    if (node.role === 'char') enterCharacter(node.id);
-    else enterChain(node.id);
+    // 点击当前聚焦的同一节点 -> 平滑 undo 返回上一层
+    if (focusId === node.id && mode !== 'overview') {
+      undoFocus();
+    } else if (node.role === 'char') {
+      enterCharacter(node.id);
+    } else {
+      enterChain(node.id);
+    }
   } else if (mode !== 'overview') {
     enterOverview();
   }
@@ -321,6 +345,13 @@ window.__app = {
     bbox: bboxRadius(graph.nodes.filter(n => n.mesh.visible)),
     camera: camera.position.toArray().map(v => Math.round(v * 10) / 10),
     radius: Math.round(controls.radius * 10) / 10,
+    cam: {
+      th: Math.round(controls._th * 100) / 100,
+      theta: Math.round(controls.theta * 100) / 100,
+      ph: Math.round(controls._ph * 100) / 100,
+      phi: Math.round(controls.phi * 100) / 100,
+      tween: !!controls.tween,
+    },
     panelOpen: document.getElementById('panel').classList.contains('open'),
     panelText: (inner0() || '').slice(0, 120),
     frames,
