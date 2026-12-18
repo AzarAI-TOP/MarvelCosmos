@@ -277,6 +277,28 @@ window.__app = {
   enterCharacter,
   enterChain,
   enterOverview,
+  /** 节点 id -> 屏幕坐标 (点击测试用) */
+  projectNode: (id) => {
+    const n = graph.byId.get(id);
+    if (!n) return null;
+    const v = n.pos.clone().project(camera);
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: Math.round((v.x + 1) / 2 * rect.width),
+      y: Math.round((1 - v.y) / 2 * rect.height),
+      visible: n.mesh.visible,
+    };
+  },
+  /** 屏幕坐标 -> 命中节点 id */
+  pickAt: (x, y) => {
+    const rect = canvas.getBoundingClientRect();
+    const ndc = new THREE.Vector2(
+      ((x - rect.left) / rect.width) * 2 - 1,
+      -((y - rect.top) / rect.height) * 2 + 1
+    );
+    const n = graph.pick(camera, ndc);
+    return n ? { id: n.id, role: n.role } : null;
+  },
   stats: () => ({
     mode, focusId,
     visibleNodes: graph.nodes.filter(n => n.mesh.visible).length,

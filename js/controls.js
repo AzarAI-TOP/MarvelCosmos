@@ -56,7 +56,7 @@ export class OrbitControls {
     this._panning = e.button === 2 || (e.button === 0 && e.shiftKey);
     this._px = e.clientX; this._py = e.clientY;
     this._moved = 0;
-    this.dom.setPointerCapture(e.pointerId);
+    try { this.dom.setPointerCapture(e.pointerId); } catch { /* 合成事件无活动指针 */ }
   }
 
   _onMove(e) {
@@ -81,7 +81,7 @@ export class OrbitControls {
   _onUp(e) {
     if (this._dragging) {
       this._dragging = false;
-      this.dom.releasePointerCapture(e.pointerId);
+      try { this.dom.releasePointerCapture(e.pointerId); } catch { /* 同上 */ }
     }
   }
 
