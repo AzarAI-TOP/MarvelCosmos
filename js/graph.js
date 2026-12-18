@@ -3,7 +3,7 @@
 // + 两类连线 (系列时间线 / 角色出演) + 高亮环与光晕
 // 优化: 共享几何体, 连线单次绘制, 透明淡出后置 visible=false 跳过渲染
 // ============================================================
-import * as THREE from './libs/three.module.js';
+import * as THREE from '../libs/three.module.js';
 
 const SPHERE_GEO = new THREE.SphereGeometry(1, 28, 20);
 const DIAMOND_GEO = new THREE.OctahedronGeometry(1, 0);

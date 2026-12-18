@@ -2,7 +2,7 @@
 // MarvelCosmos 应用编排: 模式状态机 / 相机 / 交互 / 主循环
 // 模式: overview (力导向总览) | character (角色星状) | chain (系列时间线)
 // ============================================================
-import * as THREE from './libs/three.module.js';
+import * as THREE from '../libs/three.module.js';
 import {
   SERIES, MOVIES, CHARACTERS, seriesById, movieById, charById,
   moviesOfSeries, moviesOfChar, seriesEdges, charEdges,
@@ -32,7 +32,7 @@ const sim = new Sim(graph.nodes);
 for (const [a, b] of seriesEdges()) sim.addSpring(graph.byId.get(a), graph.byId.get(b), 4.4, 0.05);
 for (const [a, b] of charEdges()) sim.addSpring(graph.byId.get(a), graph.byId.get(b), 5.4, 0.03);
 sim.reset();
-sim.warm(420, 0.3);
+sim.warm(700, 0.12);
 
 // ---------- 相机 ----------
 const controls = new OrbitControls(camera, canvas);

@@ -3,11 +3,11 @@
 // 仅 76 个节点, 直接全对计算, 零依赖
 // ============================================================
 
-const REPULSION = 1500;     // 库仑斥力常数 (F = k / d²)
-const REPULSION_CAP = 900;  // 单对斥力上限, 防止爆炸
-const CENTER_K = 0.0016;    // 向心引力系数
-const DAMPING = 0.86;       // 每次迭代的速度衰减
-const MAX_SPEED = 1.4;      // 速度上限
+const REPULSION = 0.8;      // 库仑斥力常数 (F = k / d²)
+const REPULSION_CAP = 4;    // 单对斥力上限, 防止爆炸
+const CENTER_K = 0.008;     // 向心引力系数
+const DAMPING = 0.9;        // 每次迭代的速度衰减
+const MAX_SPEED = 0.9;      // 速度上限
 
 export class Sim {
   constructor(nodes) {

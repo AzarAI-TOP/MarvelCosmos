@@ -1,7 +1,7 @@
 // ============================================================
 // 3D 场景初始化: 渲染器 / 相机 / 灯光 / 星空背景
 // ============================================================
-import * as THREE from './libs/three.module.js';
+import * as THREE from '../libs/three.module.js';
 
 export function initScene(canvas) {
   const renderer = new THREE.WebGLRenderer({

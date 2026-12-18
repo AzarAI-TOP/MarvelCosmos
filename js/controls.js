@@ -2,7 +2,7 @@
 // 自研轨道相机: 旋转 / 缩放 / 平移 + 阻尼 + 聚焦补间
 // (替代 OrbitControls, 免去 three/addons 依赖, 约 150 行)
 // ============================================================
-import * as THREE from './libs/three.module.js';
+import * as THREE from '../libs/three.module.js';
 
 const MIN_RADIUS = 3.5;
 const MAX_RADIUS = 150;
