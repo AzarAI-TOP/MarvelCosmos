@@ -40,6 +40,7 @@ html, body {
 .legend .dot {
   width: 11px; height: 11px; border-radius: 50%;
   background: radial-gradient(circle at 32% 32%, #ffe3b8, #c96a4f 62%, #7c3a2c);
+  border: 2px solid #e8a08a;
   box-shadow: 0 0 8px rgba(201, 106, 79, 0.55);
 }
 .legend .dia {
@@ -130,12 +131,22 @@ html, body {
 #panel-close:hover { background: rgba(255, 255, 255, 0.13); color: #fff; }
 
 .p-hero {
-  width: 100%; height: 212px; border-radius: 16px;
+  width: 100%; height: 250px; border-radius: 16px;
   overflow: hidden; border: 1px solid var(--border);
   margin-bottom: 20px; position: relative;
   background: linear-gradient(160deg, rgba(230, 36, 41, 0.16), rgba(13, 16, 28, 0.5));
 }
-.p-hero img { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* 背景层: 同一张照片放大模糊垫底, 前景层完整显示不裁剪 (解决切头问题) */
+.p-hero-bg {
+  position: absolute; inset: -14px;
+  background-size: cover; background-position: center 28%;
+  filter: blur(20px) brightness(0.5) saturate(1.1);
+}
+.p-hero-fg {
+  position: relative; z-index: 1;
+  width: 100%; height: 100%;
+  object-fit: contain; display: block;
+}
 .p-hero-fallback {
   height: 100%; display: flex; align-items: center; justify-content: center;
   font-size: 82px; font-weight: 800; color: rgba(255, 255, 255, 0.85);

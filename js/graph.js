@@ -5,7 +5,7 @@
 // ============================================================
 import * as THREE from '../libs/three.module.js';
 
-const SPHERE_GEO = new THREE.SphereGeometry(1, 28, 20);
+const DISC_GEO = new THREE.PlaneGeometry(2, 2);
 const DIAMOND_GEO = new THREE.OctahedronGeometry(1, 0);
 const RING_GEO = new THREE.TorusGeometry(1.5, 0.03, 8, 72);
 const FALLBACK_COLORS = ["#c9503f", "#4f8fd8", "#58a84a", "#b8863f", "#6d5bd0", "#d86ba0", "#67c3f2", "#e07b39"];
@@ -13,24 +13,63 @@ const FALLBACK_COLORS = ["#c9503f", "#4f8fd8", "#58a84a", "#b8863f", "#6d5bd0", 
 const CHAR_ACCENT = 0xff6b6b;
 
 // ---------- 纹理工具 ----------
-function makeFallbackTexture(name, colorHex) {
-  const c = document.createElement("canvas");
-  c.width = c.height = 256;
-  const ctx = c.getContext("2d");
-  const g = ctx.createRadialGradient(128, 128, 16, 128, 128, 140);
-  g.addColorStop(0, colorHex);
-  g.addColorStop(1, "#0b0e16");
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 256, 256);
-  ctx.strokeStyle = "rgba(255,255,255,0.35)";
-  ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.arc(128, 128, 122, 0, Math.PI * 2); ctx.stroke();
-  ctx.fillStyle = "rgba(255,255,255,0.94)";
-  ctx.font = 'bold 108px "Microsoft YaHei", "PingFang SC", sans-serif';
-  ctx.textAlign = "center"; ctx.textBaseline = "middle";
-  ctx.fillText(name[0], 128, 140);
-  const tex = new THREE.CanvasTexture(c);
+/**
+ * 圆形头像盘纹理: 方形照片 cover 裁剪进圆形 + 彩色描边
+ * 纵向取景偏向顶部 (人物头部通常在上方, 避免切头)
+ * 照片加载失败/缺失时显示 渐变底色 + 首字
+ */
+function makeAvatarTexture(imgSrc, name, ringColor) {
+  const S = 256;
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = S;
+  const ctx = canvas.getContext("2d");
+
+  const strokeRing = () => {
+    ctx.strokeStyle = ringColor;
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.arc(S / 2, S / 2, S / 2 - 6, 0, Math.PI * 2);
+    ctx.stroke();
+  };
+
+  const drawFallback = () => {
+    const g = ctx.createRadialGradient(S / 2, S / 2, 10, S / 2, S / 2, S / 2);
+    g.addColorStop(0, ringColor);
+    g.addColorStop(1, "#0b0e16");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, S, S);
+    ctx.fillStyle = "rgba(255,255,255,0.94)";
+    ctx.font = 'bold 108px "Microsoft YaHei", "PingFang SC", sans-serif';
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(name[0], S / 2, S / 2 + 10);
+    strokeRing();
+  };
+
+  const drawPhoto = (img) => {
+    ctx.clearRect(0, 0, S, S);
+    const s = Math.max(S / img.width, S / img.height);
+    const w = img.width * s, h = img.height * s;
+    const dx = (S - w) / 2;
+    // 取景偏上: 竖图裁上部 30%, 横图略偏上 42% (头部优先)
+    const dy = h > S ? (S - h) * 0.30 : (S - h) * 0.42;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(S / 2, S / 2, S / 2 - 6, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.drawImage(img, dx, dy, w, h);
+    ctx.restore();
+    strokeRing();
+  };
+
+  drawFallback();
+  const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  if (imgSrc) {
+    const img = new Image();
+    img.onload = () => { drawPhoto(img); tex.needsUpdate = true; };
+    img.src = imgSrc;
+  }
   return tex;
 }
 
@@ -103,38 +142,22 @@ function setLines(obj, pairs) {
 // ============================================================
 export function buildGraph(scene, camera, data) {
   const { SERIES, MOVIES, CHARACTERS, seriesById } = data;
-  const loader = new THREE.TextureLoader();
-  const maxAniso = 4;
   const nodes = [];
   const byId = new Map();
 
-  // ---- 角色: 球体 + 照片 ----
+  // ---- 角色: 圆形头像盘 (始终面向相机) ----
   CHARACTERS.forEach((c, i) => {
-    const fallback = makeFallbackTexture(c.cn, FALLBACK_COLORS[i % FALLBACK_COLORS.length]);
-    const mat = new THREE.MeshPhongMaterial({
-      map: fallback, transparent: true, opacity: 1,
-      specular: new THREE.Color(0x23232e), shininess: 14,
+    const ringCol = FALLBACK_COLORS[i % FALLBACK_COLORS.length];
+    const tex = makeAvatarTexture(c.img, c.cn, ringCol);
+    const mat = new THREE.MeshLambertMaterial({
+      map: tex, transparent: true, opacity: 1, side: THREE.DoubleSide,
     });
-    const mesh = new THREE.Mesh(SPHERE_GEO, mat);
-    mesh.scale.setScalar(1.12);
+    const mesh = new THREE.Mesh(DISC_GEO, mat);
+    mesh.scale.setScalar(1.25);
     scene.add(mesh);
 
-    if (c.img) {
-      loader.load(
-        c.img,
-        (tex) => {
-          tex.colorSpace = THREE.SRGBColorSpace;
-          tex.anisotropy = maxAniso;
-          mat.map = tex;
-          mat.needsUpdate = true;
-        },
-        undefined,
-        () => { /* 加载失败 -> 保持兜底纹理 */ }
-      );
-    }
-
-    const { tex, aspect } = makeLabelTexture(c.cn);
-    const lmat = new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 1, depthWrite: false });
+    const { tex: labelTex, aspect } = makeLabelTexture(c.cn);
+    const lmat = new THREE.SpriteMaterial({ map: labelTex, transparent: true, opacity: 1, depthWrite: false });
     const label = new THREE.Sprite(lmat);
     label.scale.set(1.3 * aspect, 1.3, 1);
     scene.add(label);
@@ -144,7 +167,7 @@ export function buildGraph(scene, camera, data) {
       id: c.id, role: "char", data: c, mesh, mat, label, labelMat: lmat,
       pos, vel: new THREE.Vector3(), target: pos.clone(),
       opacity: 1, opacityTarget: 1, labelY: -1.95, bobPhase: i * 1.7,
-      scaleMul: 1, scaleCur: 1, baseScale: 1.12,
+      scaleMul: 1, scaleCur: 1, baseScale: 1.25,
     });
     byId.set(c.id, nodes[nodes.length - 1]);
   });
@@ -279,15 +302,18 @@ export function buildGraph(scene, camera, data) {
 
         // 位置
         n.mesh.position.copy(n.pos);
-        // 缩放 (聚焦放大平滑过渡)
+        // 角色头像盘始终面向相机 (billboard)
+        if (n.role === "char") n.mesh.quaternion.copy(camera.quaternion);
+        // 缩放 (出入度定标 × 聚焦放大, 平滑过渡)
         n.scaleCur += (n.scaleMul - n.scaleCur) * (1 - Math.exp(-5 * dt));
-        n.mesh.scale.setScalar(n.baseScale * n.scaleCur);
+        n.mesh.scale.setScalar(n.baseScale * (n.sizeFactor || 1) * n.scaleCur);
         // 电影节点轻微浮动
         if (n.role === "movie") {
           n.mesh.position.y += Math.sin(t * 0.8 + n.bobPhase) * 0.08;
         }
+        // 标签跟随, 距节点底部的偏移随当前尺寸动态变化
         n.label.position.copy(n.mesh.position);
-        n.label.position.y += n.labelY;
+        n.label.position.y -= n.baseScale * (n.sizeFactor || 1) * n.scaleCur * 0.92 + 0.5;
       }
 
       // 连线位置 (单次绘制全部边)
@@ -309,8 +335,10 @@ export function buildGraph(scene, camera, data) {
         glow.position.copy(p);
         ring.lookAt(camera.position);
         const pulse = 1 + Math.sin(t * 4.2) * 0.06;
-        // 角色聚焦放大后光环同步放大
-        const ringBase = focused.role === "char" ? focused.scaleCur * 1.34 : 1;
+        // 光环跟随节点尺寸 (头像盘放大后同步)
+        const ringBase = focused.role === "char"
+          ? (focused.scaleCur * (focused.sizeFactor || 1) * focused.baseScale) * 1.18 / 1.5
+          : 1;
         ring.scale.setScalar(pulse * ringBase);
         wire.scale.setScalar(1.5 * pulse);
       } else if (focused && !focused.mesh.visible) {

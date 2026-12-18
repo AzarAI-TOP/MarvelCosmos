@@ -34,6 +34,13 @@ for (const [a, b] of charEdges()) sim.addSpring(graph.byId.get(a), graph.byId.ge
 sim.reset();
 sim.warm(700, 0.12);
 
+// 出入度定标: 连接数越多节点越大 (对数缩放, 幅度克制 0.82~1.32x)
+// 角色出度 = 出演电影数, 电影入度 = 参演角色数; 不想要可把 sizeFactor 恒置 1
+for (const n of graph.nodes) {
+  const deg = n.role === "char" ? moviesOfChar(n.id).length : movieById[n.id].chars.length;
+  n.sizeFactor = 0.82 + 0.34 * Math.log10(1 + deg);
+}
+
 // ---------- 相机 ----------
 const controls = new OrbitControls(camera, canvas);
 

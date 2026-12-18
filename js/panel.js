@@ -20,11 +20,12 @@ function attachNav(root, onMovieClick, onCharClick) {
   });
 }
 
-function heroFallback(node, char) {
+function heroFallback(heroNode, char) {
   const div = document.createElement('div');
   div.className = 'p-hero-fallback';
   div.textContent = char[0];
-  node.replaceWith(div);
+  heroNode.innerHTML = '';
+  heroNode.appendChild(div);
 }
 
 // ---------- 角色详情 ----------
@@ -33,7 +34,9 @@ export function openCharacter(c, { onMovieClick }) {
   const img = c.hero || c.img;
   inner.innerHTML = `
     <div class="p-hero">
-      ${img ? `<img src="${esc(img)}" alt="${esc(c.cn)}" draggable="false">` : `<div class="p-hero-fallback">${esc(c.cn[0])}</div>`}
+      ${img ? `<div class="p-hero-bg" style="background-image:url('${esc(img)}')"></div>
+               <img class="p-hero-fg" src="${esc(img)}" alt="${esc(c.cn)}" draggable="false">`
+            : `<div class="p-hero-fallback">${esc(c.cn[0])}</div>`}
     </div>
     <h2 class="p-name">${esc(c.cn)}</h2>
     <div class="p-sub">${esc(c.en)} · ${esc(c.alias)}</div>
@@ -45,8 +48,8 @@ export function openCharacter(c, { onMovieClick }) {
     <div class="p-sec">出场电影 (${movies.length})</div>
     <div class="p-chips clickable">${movies.map(m => chip(`${m.cn} · ${m.year}`, `data-nav="movie" data-id="${m.id}"`)).join('')}</div>
   `;
-  const heroImg = inner.querySelector('.p-hero img');
-  if (heroImg) heroImg.onerror = () => heroFallback(heroImg, c.cn);
+  const heroImg = inner.querySelector('.p-hero-fg');
+  if (heroImg) heroImg.onerror = () => heroFallback(inner.querySelector('.p-hero'), c.cn);
   attachNav(inner, onMovieClick, null);
   panel.classList.add('open');
 }
