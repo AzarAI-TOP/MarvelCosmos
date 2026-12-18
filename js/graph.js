@@ -311,9 +311,10 @@ export function buildGraph(scene, camera, data) {
         if (n.role === "movie") {
           n.mesh.position.y += Math.sin(t * 0.8 + n.bobPhase) * 0.08;
         }
-        // 标签跟随, 距节点底部的偏移随当前尺寸动态变化
+        // 标签跟随, 偏移随当前尺寸动态变化 (角色盘: 避开光环; 电影: 避开线框)
         n.label.position.copy(n.mesh.position);
-        n.label.position.y -= n.baseScale * (n.sizeFactor || 1) * n.scaleCur * 0.92 + 0.5;
+        const wr = n.baseScale * (n.sizeFactor || 1) * n.scaleCur;
+        n.label.position.y -= n.role === "char" ? wr * 1.18 + 0.85 : wr * 1.5 + 0.7;
       }
 
       // 连线位置 (单次绘制全部边)

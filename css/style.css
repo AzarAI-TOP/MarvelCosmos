@@ -140,7 +140,7 @@ html, body {
 .p-hero-bg {
   position: absolute; inset: -14px;
   background-size: cover; background-position: center 28%;
-  filter: blur(20px) brightness(0.5) saturate(1.1);
+  filter: blur(34px) brightness(0.42) saturate(1.1);
 }
 .p-hero-fg {
   position: relative; z-index: 1;
