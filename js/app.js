@@ -1,0 +1,281 @@
+// ============================================================
+// MarvelCosmos 应用编排: 模式状态机 / 相机 / 交互 / 主循环
+// 模式: overview (力导向总览) | character (角色星状) | chain (系列时间线)
+// ============================================================
+import * as THREE from './libs/three.module.js';
+import {
+  SERIES, MOVIES, CHARACTERS, seriesById, movieById, charById,
+  moviesOfSeries, moviesOfChar, seriesEdges, charEdges,
+} from './data.js';
+import { initScene } from './scene.js';
+import { OrbitControls } from './controls.js';
+import { Sim } from './layout.js';
+import { buildGraph } from './graph.js';
+import { openCharacter, openMovie, closePanel } from './panel.js';
+
+const CHAR_EDGE_COLOR = 0x3a4a68;   // 出演连线 (暗蓝, 加色混合)
+const STAR_EDGE_COLOR = 0xff6b6b;   // 角色星状连线 (暖红)
+const CHAIN_SPACING = 4.8;          // 时间线节点间距
+const STAR_RADIUS = 6.4;            // 星状网络半径
+
+const canvas = document.getElementById('c');
+const hudStats = document.getElementById('hud-stats');
+const focusChip = document.getElementById('focus-chip');
+const resetBtn = document.getElementById('reset');
+const tooltip = document.getElementById('tooltip');
+
+const { renderer, scene, camera, stars } = initScene(canvas);
+const graph = buildGraph(scene, camera, { SERIES, MOVIES, CHARACTERS, seriesById });
+
+// ---------- 力导向物理 ----------
+const sim = new Sim(graph.nodes);
+for (const [a, b] of seriesEdges()) sim.addSpring(graph.byId.get(a), graph.byId.get(b), 4.4, 0.05);
+for (const [a, b] of charEdges()) sim.addSpring(graph.byId.get(a), graph.byId.get(b), 5.4, 0.03);
+sim.reset();
+sim.warm(420, 0.3);
+
+// ---------- 相机 ----------
+const controls = new OrbitControls(camera, canvas);
+
+function fitDistance(radius) {
+  const vFov = camera.fov * Math.PI / 180;
+  const hFov = 2 * Math.atan(Math.tan(vFov / 2) * camera.aspect);
+  return (radius + 1.4) / Math.sin(Math.min(vFov, hFov) / 2);
+}
+
+function bboxRadius(nodes) {
+  let r = 0;
+  for (const n of nodes) {
+    const l = n.pos.length();
+    if (l > r) r = l;
+  }
+  return Math.max(r, 4);
+}
+
+// ---------- 模式 ----------
+let mode = 'overview';
+let focusId = null;
+
+function setSeriesPairColors() {
+  return seriesEdges().map(([a, b]) => {
+    const col = new THREE.Color(seriesById[movieById[a].series].color).multiplyScalar(0.75);
+    return [a, b, `rgb(${Math.round(col.r * 255)},${Math.round(col.g * 255)},${Math.round(col.b * 255)})`];
+  });
+}
+
+function setEdgesFor() {
+  if (mode === 'overview') {
+    graph.setSeriesPairs(setSeriesPairColors());
+    graph.setCharPairs(charEdges().map(([a, b]) => [a, b, CHAR_EDGE_COLOR]));
+  } else if (mode === 'character') {
+    graph.setSeriesPairs([]);
+    graph.setCharPairs(moviesOfChar(focusId).map(m => [focusId, m.id, STAR_EDGE_COLOR]));
+  } else {
+    const ms = moviesOfSeries(movieById[focusId].series);
+    const col = seriesById[movieById[focusId].series].color;
+    graph.setSeriesPairs(ms.slice(1).map((mv, i) => [ms[i].id, mv.id, col]));
+    graph.setCharPairs([]);
+  }
+}
+
+function computeTargets() {
+  if (mode === 'character') {
+    const cNode = graph.byId.get(focusId);
+    const ms = moviesOfChar(focusId);
+    cNode.target.set(0, 0, 0);
+    cNode.opacityTarget = 1;
+    const set = new Set(ms.map(m => m.id));
+    ms.forEach((m, i) => {
+      const n = graph.byId.get(m.id);
+      const a = -Math.PI / 2 + (i * 2 * Math.PI) / ms.length;
+      n.target.set(Math.cos(a) * STAR_RADIUS, Math.sin(a * 2.4) * 0.7, Math.sin(a) * STAR_RADIUS);
+      n.opacityTarget = 1;
+    });
+    for (const n of graph.nodes) {
+      if (!set.has(n.id) && n.id !== focusId) n.opacityTarget = 0;
+    }
+  } else if (mode === 'chain') {
+    const ms = moviesOfSeries(movieById[focusId].series);
+    const set = new Set(ms.map(m => m.id));
+    const n0 = (ms.length - 1) / 2;
+    ms.forEach((mv, i) => {
+      const n = graph.byId.get(mv.id);
+      n.target.set((i - n0) * CHAIN_SPACING, 0, 0);
+      n.opacityTarget = 1;
+    });
+    for (const n of graph.nodes) {
+      if (!set.has(n.id)) n.opacityTarget = 0;
+    }
+  } else {
+    for (const n of graph.nodes) n.opacityTarget = 1;
+  }
+}
+
+function updateUI() {
+  hudStats.textContent = `${MOVIES.length} 部电影 · ${SERIES.length} 个系列 · ${CHARACTERS.length} 位角色`;
+  if (mode === 'character') {
+    const c = charById[focusId];
+    focusChip.hidden = false;
+    focusChip.textContent = `${c.cn} · 出演星状网络 (${moviesOfChar(focusId).length} 部)`;
+    resetBtn.hidden = false;
+  } else if (mode === 'chain') {
+    const m = movieById[focusId];
+    focusChip.hidden = false;
+    focusChip.textContent = `${m.cn} · ${seriesById[m.series].name}系列时间线`;
+    resetBtn.hidden = false;
+  } else {
+    focusChip.hidden = true;
+    resetBtn.hidden = true;
+  }
+}
+
+// ---------- 模式切换 ----------
+function enterCharacter(id) {
+  mode = 'character';
+  focusId = id;
+  computeTargets();
+  setEdgesFor();
+  graph.highlight(graph.byId.get(id), 'char');
+  controls.focus(new THREE.Vector3(0, 0, 0), fitDistance(STAR_RADIUS + 1.6), 1.05);
+  openCharacter(charById[id], { onMovieClick: enterChain });
+  updateUI();
+}
+
+function enterChain(id) {
+  mode = 'chain';
+  focusId = id;
+  const ms = moviesOfSeries(movieById[id].series);
+  const halfLen = ((ms.length - 1) / 2) * CHAIN_SPACING + 1.3;
+  computeTargets();
+  setEdgesFor();
+  graph.highlight(graph.byId.get(id), 'movie');
+  // 1D 链: 按水平方向适配 (垂直只需容纳节点与标签)
+  const vFov = camera.fov * Math.PI / 180;
+  const hFov = 2 * Math.atan(Math.tan(vFov / 2) * camera.aspect);
+  const dh = (halfLen + 1.4) / Math.sin(hFov / 2);
+  const dv = 5.5 / Math.sin(vFov / 2);
+  const target = graph.byId.get(id).target.clone();
+  controls.focus(target, Math.max(dh, dv), 1.05);
+  openMovie(movieById[id], { onCharClick: enterCharacter });
+  updateUI();
+}
+
+function enterOverview() {
+  mode = 'overview';
+  focusId = null;
+  computeTargets();
+  setEdgesFor();
+  graph.clearHighlight();
+  const r = bboxRadius(graph.nodes);
+  controls.focus(new THREE.Vector3(0, 0, 0), fitDistance(r), 1.0);
+  closePanel();
+  updateUI();
+}
+
+// ---------- 交互 ----------
+let downMoved = 0;
+canvas.addEventListener('pointerdown', () => { downMoved = 0; });
+canvas.addEventListener('pointermove', (e) => {
+  if (controls._dragging) {
+    downMoved += 1;
+    return;
+  }
+  // 悬停拾取 -> 提示
+  const rect = canvas.getBoundingClientRect();
+  const ndc = new THREE.Vector2(
+    ((e.clientX - rect.left) / rect.width) * 2 - 1,
+    -((e.clientY - rect.top) / rect.height) * 2 + 1
+  );
+  const node = graph.pick(camera, ndc);
+  if (node) {
+    canvas.style.cursor = 'pointer';
+    tooltip.hidden = false;
+    tooltip.textContent = node.role === 'char'
+      ? `${node.data.cn} · 角色`
+      : `${node.data.cn} (${node.data.year}) · ${seriesById[node.data.series].name}系列`;
+    tooltip.style.left = `${e.clientX}px`;
+    tooltip.style.top = `${e.clientY - 16}px`;
+  } else {
+    canvas.style.cursor = mode !== 'overview' ? 'zoom-out' : 'grab';
+    tooltip.hidden = true;
+  }
+});
+canvas.addEventListener('pointerleave', () => { tooltip.hidden = true; });
+
+canvas.addEventListener('pointerup', (e) => {
+  if (downMoved > 6 || e.button === 2) return;
+  const rect = canvas.getBoundingClientRect();
+  const ndc = new THREE.Vector2(
+    ((e.clientX - rect.left) / rect.width) * 2 - 1,
+    -((e.clientY - rect.top) / rect.height) * 2 + 1
+  );
+  const node = graph.pick(camera, ndc);
+  if (node) {
+    if (node.role === 'char') enterCharacter(node.id);
+    else enterChain(node.id);
+  } else if (mode !== 'overview') {
+    enterOverview();
+  }
+});
+
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && mode !== 'overview') enterOverview();
+});
+resetBtn.addEventListener('click', enterOverview);
+window.addEventListener('mc:reset', enterOverview);
+
+// ---------- 初始视图 ----------
+setEdgesFor();
+const r0 = bboxRadius(graph.nodes);
+controls.target.set(0, 0, 0);
+controls.radius = controls._r = Math.max(fitDistance(r0), 30);
+controls._ph = 1.12;
+updateUI();
+
+// ---------- 主循环 ----------
+let last = performance.now();
+function loop(now) {
+  requestAnimationFrame(loop);
+  let dt = (now - last) / 1000;
+  last = now;
+  dt = Math.min(dt, 0.05);
+
+  if (mode === 'overview') {
+    const h = dt / 3;
+    for (let i = 0; i < 3; i++) sim.step(h);
+  } else {
+    graph.ease(dt);
+  }
+
+  graph.update(dt, now / 1000);
+  controls.update(dt);
+  stars.rotation.y += dt * 0.006;
+  renderer.render(scene, camera);
+}
+requestAnimationFrame(loop);
+
+// ---------- 调试 / QA 钩子 ----------
+window.__errs = [];
+window.addEventListener('error', (e) => window.__errs.push(`ERR: ${e.message} @${(e.filename || '').split('/').pop()}:${e.lineno}`));
+window.addEventListener('unhandledrejection', (e) => window.__errs.push(`REJ: ${e.reason}`));
+
+window.__app = {
+  getMode: () => mode,
+  getFocus: () => focusId,
+  enterCharacter,
+  enterChain,
+  enterOverview,
+  stats: () => ({
+    mode, focusId,
+    visibleNodes: graph.nodes.filter(n => n.mesh.visible).length,
+    bbox: bboxRadius(graph.nodes.filter(n => n.mesh.visible)),
+    camera: camera.position.toArray().map(v => Math.round(v * 10) / 10),
+    radius: Math.round(controls.radius * 10) / 10,
+    panelOpen: document.getElementById('panel').classList.contains('open'),
+    panelText: (inner0() || '').slice(0, 120),
+    errors: window.__errs.slice(),
+  }),
+};
+function inner0() {
+  return document.querySelector('.p-inner') ? document.querySelector('.p-inner').innerText : '';
+}

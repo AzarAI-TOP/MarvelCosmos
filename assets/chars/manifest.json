@@ -1,0 +1,259 @@
+{
+ "tony": {
+  "status": "ok",
+  "title": "(cached)",
+  "src": ""
+ },
+ "rhodey": {
+  "status": "ok",
+  "title": "(cached)",
+  "src": ""
+ },
+ "pepper": {
+  "status": "ok",
+  "title": "(cached)",
+  "src": ""
+ },
+ "cap": {
+  "status": "ok",
+  "title": "(cached)",
+  "src": ""
+ },
+ "bucky": {
+  "status": "ok",
+  "title": "(cached)",
+  "src": ""
+ },
+ "sam": {
+  "status": "ok",
+  "title": "(cached)",
+  "src": ""
+ },
+ "thor": {
+  "status": "ok",
+  "title": "(cached)",
+  "src": ""
+ },
+ "loki": {
+  "status": "ok",
+  "title": "(cached)",
+  "src": ""
+ },
+ "jane": {
+  "status": "ok",
+  "title": "(cached)",
+  "src": ""
+ },
+ "heimdall": {
+  "status": "ok",
+  "title": "Heimdall (comics)",
+  "src": "https://upload.wikimedia.org/wikipedia/en/e/ed/Heimdall_%28Marvel_Comics%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+  "thumb": true,
+  "hero": true
+ },
+ "valkyrie": {
+  "status": "ok"
+ },
+ "hulk": {
+  "status": "ok",
+  "title": "(cached)",
+  "src": ""
+ },
+ "nat": {
+  "status": "ok",
+  "title": "(cached)",
+  "src": ""
+ },
+ "clint": {
+  "status": "ok",
+  "title": "(cached)",
+  "src": ""
+ },
+ "fury": {
+  "status": "ok",
+  "title": "Nick Fury (Marvel Cinematic Universe)",
+  "src": "https://upload.wikimedia.org/wikipedia/en/c/c8/Samuel_L._Jackson_as_Nick_Fury_in_The_Avengers_%282012_film%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+  "thumb": true,
+  "hero": true
+ },
+ "wanda": {
+  "status": "ok",
+  "title": "Wanda Maximoff (Marvel Cinematic Universe)",
+  "src": "https://upload.wikimedia.org/wikipedia/en/d/d9/Elizabeth_Olsen_as_Wanda_Maximoff.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+  "thumb": true,
+  "hero": true
+ },
+ "vision": {
+  "status": "ok",
+  "title": "Vision (Marvel Cinematic Universe)",
+  "src": "https://thumb.wikimedia.org/wikipedia/en/thumb/f/fc/Paul_Bettany_as_Vision.jpg/330px-Paul_Bettany_as_Vision.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+  "thumb": true,
+  "hero": true
+ },
+ "pietro": {
+  "status": "ok"
+ },
+ "ultron": {
+  "status": "ok"
+ },
+ "thanos": {
+  "status": "ok",
+  "title": "Thanos (Marvel Cinematic Universe)",
+  "src": "https://upload.wikimedia.org/wikipedia/en/7/7b/Josh_Brolin_as_Thanos.jpeg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+  "thumb": true,
+  "hero": true
+ },
+ "peter": {
+  "status": "ok",
+  "title": "Peter Parker (Marvel Cinematic Universe)",
+  "src": "https://upload.wikimedia.org/wikipedia/en/0/0f/Tom_Holland_as_Spider-Man.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+  "thumb": true,
+  "hero": true
+ },
+ "strange": {
+  "status": "ok",
+  "title": "Stephen Strange (Marvel Cinematic Universe)",
+  "src": "https://upload.wikimedia.org/wikipedia/en/1/18/Benedict_Cumberbatch_as_Doctor_Strange.jpeg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+  "thumb": true,
+  "hero": true
+ },
+ "wong": {
+  "status": "ok",
+  "title": "Wong (Marvel Cinematic Universe)",
+  "src": "https://thumb.wikimedia.org/wikipedia/en/thumb/d/d7/Benedict_Wong_as_Wong.jpg/330px-Benedict_Wong_as_Wong.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+  "thumb": true,
+  "hero": true
+ },
+ "ancient": {
+  "status": "ok",
+  "title": "Ancient One",
+  "src": "https://upload.wikimedia.org/wikipedia/en/5/56/The_Ancient_One_by_artist_Carl_Potts.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+  "thumb": true,
+  "hero": true
+ },
+ "quill": {
+  "status": "ok",
+  "title": "Peter Quill (Marvel Cinematic Universe)",
+  "src": "https://upload.wikimedia.org/wikipedia/en/b/b2/Chris_Pratt_as_Peter_Quill.jpeg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+  "thumb": true,
+  "hero": true
+ },
+ "gamora": {
+  "status": "ok",
+  "title": "Gamora (Marvel Cinematic Universe)",
+  "src": "https://upload.wikimedia.org/wikipedia/en/5/54/Zoe_Saldana_as_Gamora.jpeg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+  "thumb": true,
+  "hero": true
+ },
+ "rocket": {
+  "status": "ok",
+  "title": "Rocket (Marvel Cinematic Universe)",
+  "src": "https://upload.wikimedia.org/wikipedia/en/f/fc/Rocket_Raccoon_singing_in_a_spaceship%2C_from_Guardians_of_the_Galaxy_Vol_3%2C_2023.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+  "thumb": true,
+  "hero": true
+ },
+ "groot": {
+  "status": "ok",
+  "title": "Groot (Marvel Cinematic Universe)",
+  "src": "https://thumb.wikimedia.org/wikipedia/en/thumb/d/d9/Vin_Diesel_as_Groot.jpeg/330px-Vin_Diesel_as_Groot.jpeg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+  "thumb": true,
+  "hero": true
+ },
+ "drax": {
+  "status": "ok",
+  "title": "Drax (Marvel Cinematic Universe)",
+  "src": "https://upload.wikimedia.org/wikipedia/en/3/3d/Dave_Bautista_as_Drax.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+  "thumb": true,
+  "hero": true
+ },
+ "mantis": {
+  "status": "ok",
+  "title": "Mantis (Marvel Cinematic Universe)",
+  "src": "https://upload.wikimedia.org/wikipedia/en/4/47/Pom_Klementieff_as_Mantis.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+  "thumb": true,
+  "hero": true
+ },
+ "nebula": {
+  "status": "ok",
+  "title": "Nebula (Marvel Cinematic Universe)",
+  "src": "https://upload.wikimedia.org/wikipedia/en/0/0c/Karen_Gillan_as_Nebula.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+  "thumb": true,
+  "hero": true
+ },
+ "scott": {
+  "status": "ok",
+  "title": "Scott Lang (Marvel Cinematic Universe)",
+  "src": "https://upload.wikimedia.org/wikipedia/en/8/88/Paul_Rudd_as_Ant-Man.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+  "thumb": true,
+  "hero": true
+ },
+ "hope": {
+  "status": "ok",
+  "title": "Hope van Dyne (Marvel Cinematic Universe)",
+  "src": "https://upload.wikimedia.org/wikipedia/en/6/6e/Evangeline_Lilly_as_Wasp.jpeg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+  "thumb": true,
+  "hero": true
+ },
+ "tchalla": {
+  "status": "ok",
+  "title": "T'Challa (Marvel Cinematic Universe)",
+  "src": "https://upload.wikimedia.org/wikipedia/en/1/1a/Chadwick_Boseman_as_T%27Challa.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+  "thumb": true,
+  "hero": true
+ },
+ "shuri": {
+  "status": "ok",
+  "title": "Shuri (Marvel Cinematic Universe)",
+  "src": "https://upload.wikimedia.org/wikipedia/en/5/5b/Letitia_Wright_as_Shuri_in_Black_Panther_Wakanda_Forever_poster.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+  "thumb": true,
+  "hero": true
+ },
+ "okoye": {
+  "status": "no-thumb"
+ },
+ "carol": {
+  "status": "ok",
+  "title": "Carol Danvers (Marvel Cinematic Universe)",
+  "src": "https://upload.wikimedia.org/wikipedia/en/f/f1/Brie_Larson_as_Carol_Danvers.jpeg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+  "thumb": true,
+  "hero": true
+ },
+ "shangchi": {
+  "status": "ok",
+  "title": "Shang-Chi (Marvel Cinematic Universe)",
+  "src": "https://upload.wikimedia.org/wikipedia/en/d/de/Simu_Liu_as_Shang-Chi.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+  "thumb": true,
+  "hero": true
+ },
+ "wenwu": {
+  "status": "no-thumb"
+ },
+ "sersi": {
+  "status": "ok",
+  "title": "Sersi",
+  "src": "https://upload.wikimedia.org/wikipedia/en/a/a0/Sersi_2.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+  "thumb": true,
+  "hero": true
+ },
+ "ikaris": {
+  "status": "ok",
+  "title": "Ikaris",
+  "src": "https://upload.wikimedia.org/wikipedia/en/3/3f/Eternals_v4.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+  "thumb": true,
+  "hero": true
+ },
+ "deadpool": {
+  "status": "ok",
+  "title": "Deadpool (film character)",
+  "src": "https://upload.wikimedia.org/wikipedia/en/f/fb/Ryan_Reynolds_as_Deadpool_2016.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+  "thumb": true,
+  "hero": true
+ },
+ "wolverine": {
+  "status": "ok",
+  "title": "Logan (film character)",
+  "src": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d5/Hugh_Jackman_as_Wolverine.png/330px-Hugh_Jackman_as_Wolverine.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+  "thumb": true,
+  "hero": true
+ }
+}
