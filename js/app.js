@@ -100,7 +100,7 @@ buildSprings(layoutSim, (id) => layoutById.get(id));
  *  阶段: 4 块 warm(0.12) -> 1 块 relax(0.08) -> 碰撞清扫直至无违反 */
 const SOLVE_WARM_CHUNKS = [175, 175, 175, 175];
 const SOLVE_RELAX_CHUNK = 200;
-const SOLVE_SWEEP_MAX = 20;
+const SOLVE_SWEEP_MAX = 40;
 let solveJob = null; // {stage: 'warm'|'relax'|'sweep', idx, sweeps}
 
 function startSolve() {
@@ -113,6 +113,29 @@ function startSolve() {
   layoutSim.reseed(42);   // 每次求解重置随机流: 同参数 -> 完全相同的布局
   layoutSim.reset(6);
   solveJob = { stage: 'warm', idx: 0, sweeps: 0 };
+}
+
+/** 接触阻尼: 对近接触对的相互接近速度清零 (必须在位置积分之前调用,
+ *  否则弹簧压力每子步重新注入, 帧间侵入永远压不住) */
+function contactDamp() {
+  const ns = graph.nodes, n = ns.length;
+  const pad = sim.p.COLLIDE_PAD;
+  for (let i = 0; i < n; i++) {
+    const a = ns[i];
+    for (let j = i + 1; j < n; j++) {
+      const b = ns[j];
+      const dx = b.pos.x - a.pos.x, dy = b.pos.y - a.pos.y;
+      const d = Math.hypot(dx, dy);
+      const minD = (a.radius || 0) + (b.radius || 0) + pad + 6; // 6px 提前带
+      if (d >= minD || d < 1e-6) continue;
+      const nx = dx / d, ny = dy / d;
+      const vn = (b.vel.x - a.vel.x) * nx + (b.vel.y - a.vel.y) * ny;
+      if (vn < 0) { // 相互接近: 各退一半, 使相对法向速度归零
+        a.vel.x += nx * vn * 0.5; a.vel.y += ny * vn * 0.5;
+        b.vel.x -= nx * vn * 0.5; b.vel.y -= ny * vn * 0.5;
+      }
+    }
+  }
 }
 
 /** 每帧推进一块求解; 返回 true 表示本轮求解完成并已发布新目标 */
@@ -171,6 +194,17 @@ function solveStep() {
 
 function finishSolve() {
   solveJob = null;
+  // 求解收尾探针: 记录发布目标时的真实最差违规
+  let wv = 0;
+  for (let i = 0; i < layoutNodes.length; i++) {
+    for (let j = i + 1; j < layoutNodes.length; j++) {
+      const A = layoutNodes[i], B = layoutNodes[j];
+      const d = Math.hypot(A.pos.x - B.pos.x, A.pos.y - B.pos.y);
+      const viol = (A.radius || 0) + (B.radius || 0) + layoutSim.p.COLLIDE_PAD - d;
+      if (viol > wv) wv = viol;
+    }
+  }
+  window.__solveViol = Math.round(wv * 10) / 10;
   if (dragNode) return; // 拖拽优先: 不为正在拖拽的会话发布目标
   layoutTarget = layoutNodes.map(n => ({ x: n.pos.x, y: n.pos.y }));
 }
@@ -645,23 +679,57 @@ function loop(now) {
       if (solveJob) solveStep();
     }
     if (layoutTarget) {
-      // 临界阻尼弹簧追踪求解目标 (K=20, τ≈0.22s): 起步慢/中段滑/结尾柔,
-      // 比指数平滑更丝滑; 连续拖动时目标不断更新, 图形平稳滑行
+      // 临界阻尼弹簧追踪求解目标 (K=20, τ≈0.22s): 起步慢/中段滑/结尾柔;
+      // 按 ≤16ms 子步长积分 + 每子步实体碰撞, 任何帧率下无帧间侵入
       const K = 20, C = 2 * Math.sqrt(K);
+      const substeps = Math.max(1, Math.ceil(dt / 0.016));
+      const h = dt / substeps;
+      for (let s = 0; s < substeps; s++) {
+        // 1) 速度积分: 弹簧加速 + 粘性阻尼 + 滑行速度上限
+        for (let i = 0; i < graph.nodes.length; i++) {
+          const n = graph.nodes[i];
+          n.vel.x += (layoutTarget[i].x - n.pos.x) * K * h;
+          n.vel.y += (layoutTarget[i].y - n.pos.y) * K * h;
+          const vd = Math.exp(-C * h);
+          n.vel.x *= vd;
+          n.vel.y *= vd;
+          const vn2 = n.vel.x * n.vel.x + n.vel.y * n.vel.y;
+          if (vn2 > 350 * 350) {
+            const sc = 350 / Math.sqrt(vn2);
+            n.vel.x *= sc; n.vel.y *= sc;
+          }
+        }
+        // 2) 接触阻尼 (移动之前清零接近速度, 接触对不再侵入)
+        contactDamp();
+        // 3) 位置积分
+        for (let i = 0; i < graph.nodes.length; i++) {
+          graph.nodes[i].pos.x += graph.nodes[i].vel.x * h;
+          graph.nodes[i].pos.y += graph.nodes[i].vel.y * h;
+        }
+        // 4) 兜底位置修正 (链式接触的残余)
+        sim.collide();
+      }
+      // 帧末收敛清扫: 循环直到最差违规 < 1px (链式接触需要多遍收敛)
+      for (let k = 0; k < 8; k++) {
+        sim.collide();
+        let wv = 0;
+        for (let i = 0; i < graph.nodes.length; i++) {
+          for (let j = i + 1; j < graph.nodes.length; j++) {
+            const A = graph.nodes[i], B = graph.nodes[j];
+            const d = Math.hypot(A.pos.x - B.pos.x, A.pos.y - B.pos.y);
+            const viol = (A.radius || 0) + (B.radius || 0) + sim.p.COLLIDE_PAD - d;
+            if (viol > wv) wv = viol;
+          }
+        }
+        if (wv < 1) break;
+      }
       let maxD = 0, maxV = 0;
       for (let i = 0; i < graph.nodes.length; i++) {
         const n = graph.nodes[i];
-        n.vel.x += (layoutTarget[i].x - n.pos.x) * K * dt;
-        n.vel.y += (layoutTarget[i].y - n.pos.y) * K * dt;
-        const vd = Math.exp(-C * dt);
-        n.vel.x *= vd;
-        n.vel.y *= vd;
-        n.pos.x += n.vel.x * dt;
-        n.pos.y += n.vel.y * dt;
         maxD = Math.max(maxD, Math.hypot(layoutTarget[i].x - n.pos.x, layoutTarget[i].y - n.pos.y));
         maxV = Math.max(maxV, Math.hypot(n.vel.x, n.vel.y));
       }
-      if (maxD < 0.5 && maxV < 0.5) {
+      if (maxD < 1.5 && maxV < 0.5) {
         layoutTarget = null;
         for (const n of graph.nodes) n.vel.x = n.vel.y = 0;
       }
@@ -715,6 +783,8 @@ window.addEventListener('unhandledrejection', (e) => window.__errs.push(`REJ: ${
 window.__app = {
   getMode: () => mode,
   getFocus: () => focusId,
+  _sim: sim,
+  _graph: graph,
   enterCharacter,
   enterChain,
   enterOverview,
