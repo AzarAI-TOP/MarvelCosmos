@@ -5,20 +5,20 @@
 // ============================================================
 
 export const SERIES = [
-  { id: "ironman",  name: "钢铁侠",      color: "#d9482f" },
-  { id: "hulk",     name: "无敌浩克",    color: "#58a84a" },
-  { id: "thor",     name: "雷神",        color: "#f5c64a" },
-  { id: "cap",      name: "美国队长",    color: "#4f8fd8" },
-  { id: "avengers", name: "复仇者联盟",  color: "#e62429" },
-  { id: "gotg",     name: "银河护卫队",  color: "#9b6bd8" },
-  { id: "antman",   name: "蚁人",        color: "#d86ba0" },
-  { id: "strange",  name: "奇异博士",    color: "#e07b39" },
-  { id: "spiderman",name: "蜘蛛侠",      color: "#ef5350" },
-  { id: "panther",  name: "黑豹",        color: "#6d5bd0" },
-  { id: "marvel",   name: "惊奇队长",    color: "#67c3f2" },
-  { id: "shangchi", name: "尚气",        color: "#b8863f" },
-  { id: "eternals", name: "永恒族",      color: "#58c4a8" },
-  { id: "deadpool", name: "死侍",        color: "#b02a37" },
+  { id: "ironman",  name: "钢铁侠",      color: "#e0af68" },
+  { id: "hulk",     name: "无敌浩克",    color: "#9ece6a" },
+  { id: "thor",     name: "雷神",        color: "#ff9e64" },
+  { id: "cap",      name: "美国队长",    color: "#7aa2f7" },
+  { id: "avengers", name: "复仇者联盟",  color: "#f7768e" },
+  { id: "gotg",     name: "银河护卫队",  color: "#bb9af7" },
+  { id: "antman",   name: "蚁人",        color: "#ff7a93" },
+  { id: "strange",  name: "奇异博士",    color: "#7dcfff" },
+  { id: "spiderman",name: "蜘蛛侠",      color: "#e5596f" },
+  { id: "panther",  name: "黑豹",        color: "#73daca" },
+  { id: "marvel",   name: "惊奇队长",    color: "#82aaff" },
+  { id: "shangchi", name: "尚气",        color: "#d19a66" },
+  { id: "eternals", name: "永恒族",      color: "#8fbcbb" },
+  { id: "deadpool", name: "死侍",        color: "#b15e7c" },
 ];
 
 export const MOVIES = [

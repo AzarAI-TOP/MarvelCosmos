@@ -1,116 +1,126 @@
 // ============================================================
-// MarvelCosmos 应用编排: 模式状态机 / 相机 / 交互 / 主循环
+// MarvelCosmos 应用编排 — 2D Obsidian Graph 风格
 // 模式: overview (力导向总览) | character (角色星状) | chain (系列时间线)
+// 交互: 拖拽节点 / 平移 / 滚轮缩放 / 点击聚焦 / 同节点点击 undo
 // ============================================================
-import * as THREE from '../libs/three.module.js';
 import {
   SERIES, MOVIES, CHARACTERS, seriesById, movieById, charById,
   moviesOfSeries, moviesOfChar, seriesEdges, charEdges,
 } from './data.js';
-import { initScene } from './scene.js';
-import { OrbitControls } from './controls.js';
 import { Sim } from './layout.js';
-import { buildGraph } from './graph.js';
+import { buildGraph2d } from './graph2d.js';
+import { View } from './view.js';
 import { openCharacter, openMovie, closePanel } from './panel.js';
 
-const CHAR_EDGE_COLOR = 0x3a4a68;   // 出演连线 (暗蓝, 加色混合)
-const STAR_EDGE_COLOR = 0xff6b6b;   // 角色星状连线 (暖红)
-const CHAIN_SPACING = 5.8;          // 时间线节点间距
-const STAR_RADIUS = 7.2;            // 星状网络半径
+const CHAR_EDGE = "#3b4261";      // 出演连线 (东京夜暗蓝)
+const STAR_EDGE = "#7aa2f7";      // 角色星状连线 (东京夜蓝)
+const CHAIN_GAP = 70;             // 时间线节点间净间距 (px)
+const STAR_RADIUS = 270;          // 星状网络半径 (px)
 
 const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
 const hudStats = document.getElementById('hud-stats');
 const focusChip = document.getElementById('focus-chip');
 const resetBtn = document.getElementById('reset');
 const tooltip = document.getElementById('tooltip');
 
-const { renderer, scene, camera, stars } = initScene(canvas);
-const graph = buildGraph(scene, camera, { SERIES, MOVIES, CHARACTERS, seriesById });
-
-// ---------- 力导向物理 ----------
+// ---------- 图谱与物理 ----------
+const graph = buildGraph2d({ SERIES, MOVIES, CHARACTERS, seriesById });
 const sim = new Sim(graph.nodes);
-for (const [a, b] of seriesEdges()) sim.addSpring(graph.byId.get(a), graph.byId.get(b), 5.8, 0.05);
-for (const [a, b] of charEdges()) sim.addSpring(graph.byId.get(a), graph.byId.get(b), 7.2, 0.03);
 sim.reset();
 sim.warm(700, 0.12);
 
-// 出入度定标: 连接数越多节点越大 (对数缩放, 幅度克制 0.82~1.32x)
-// 角色出度 = 出演电影数, 电影入度 = 参演角色数; 不想要可把 sizeFactor 恒置 1
+// 出入度定标: 连接数越多节点越大 (对数缩放 0.82~1.32x)
 for (const n of graph.nodes) {
   const deg = n.role === "char" ? moviesOfChar(n.id).length : movieById[n.id].chars.length;
   n.sizeFactor = 0.82 + 0.34 * Math.log10(1 + deg);
+  // 碰撞半径 (布局用): 角色圆盘半径 / 电影盒外接圆
+  n.radius = n.role === "char"
+    ? n.baseR * n.sizeFactor
+    : Math.max(n.w0, n.h0) / 2 * n.sizeFactor;
 }
 
-// ---------- 相机 ----------
-const controls = new OrbitControls(camera, canvas);
-
-function fitDistance(radius) {
-  const vFov = camera.fov * Math.PI / 180;
-  const hFov = 2 * Math.atan(Math.tan(vFov / 2) * camera.aspect);
-  return (radius + 1.4) / Math.sin(Math.min(vFov, hFov) / 2);
+// 弹簧静止长度按两端节点实际尺寸自适应 (长片名盒子需要更大间距)
+const boxHalfW = (n) => n.role === "movie" ? n.w0 * n.sizeFactor / 2 : 0;
+const charR = (n) => n.baseR * n.sizeFactor;
+for (const [a, b] of seriesEdges()) {
+  const A = graph.byId.get(a), B = graph.byId.get(b);
+  sim.addSpring(A, B, boxHalfW(A) + boxHalfW(B) + 64, 0.05);
+}
+for (const [a, b] of charEdges()) {
+  const A = graph.byId.get(a), B = graph.byId.get(b);
+  sim.addSpring(A, B, boxHalfW(A) + charR(B) + 55, 0.03);
 }
 
-function bboxRadius(nodes) {
-  let r = 0;
-  for (const n of nodes) {
-    const l = n.pos.length();
-    if (l > r) r = l;
-  }
-  return Math.max(r, 4);
-}
+const view = new View(canvas);
 
 // ---------- 模式 ----------
 let mode = 'overview';
 let focusId = null;
-const undoStack = []; // 历史栈: {mode, focusId}, 点击同一节点时弹栈平滑返回
+const undoStack = []; // {mode, focusId}, 点击同一节点时弹栈平滑返回
 
-function setSeriesPairColors() {
-  return seriesEdges().map(([a, b]) => {
-    const col = new THREE.Color(seriesById[movieById[a].series].color).multiplyScalar(0.75);
-    return [a, b, `rgb(${Math.round(col.r * 255)},${Math.round(col.g * 255)},${Math.round(col.b * 255)})`];
-  });
+function hexToRgba(hex, a) {
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  return `rgba(${r},${g},${b},${a})`;
 }
 
 function setEdgesFor() {
   if (mode === 'overview') {
-    graph.setSeriesPairs(setSeriesPairColors());
-    graph.setCharPairs(charEdges().map(([a, b]) => [a, b, CHAR_EDGE_COLOR]));
+    graph.setSeriesPairs(seriesEdges().map(([a, b]) =>
+      [a, b, hexToRgba(seriesById[movieById[a].series].color, 0.55)]));
+    graph.setCharPairs(charEdges().map(([a, b]) => [a, b, CHAR_EDGE]));
   } else if (mode === 'character') {
     graph.setSeriesPairs([]);
-    graph.setCharPairs(moviesOfChar(focusId).map(m => [focusId, m.id, STAR_EDGE_COLOR]));
+    graph.setCharPairs(moviesOfChar(focusId).map(m => [focusId, m.id, STAR_EDGE]));
   } else {
     const ms = moviesOfSeries(movieById[focusId].series);
     const col = seriesById[movieById[focusId].series].color;
     graph.setSeriesPairs(ms.slice(1).map((mv, i) => [ms[i].id, mv.id, col]));
     graph.setCharPairs([]);
   }
+  graph.fadeInEdges();
 }
 
 function computeTargets() {
   if (mode === 'character') {
     const cNode = graph.byId.get(focusId);
     const ms = moviesOfChar(focusId);
-    cNode.target.set(0, 0, 0);
+    cNode.target.x = 0; cNode.target.y = 0;
     cNode.opacityTarget = 1;
     const set = new Set(ms.map(m => m.id));
     ms.forEach((m, i) => {
       const n = graph.byId.get(m.id);
       const a = -Math.PI / 2 + (i * 2 * Math.PI) / ms.length;
-      n.target.set(Math.cos(a) * STAR_RADIUS, Math.sin(a * 2.4) * 0.7, Math.sin(a) * STAR_RADIUS);
+      n.target.x = Math.cos(a) * STAR_RADIUS;
+      n.target.y = Math.sin(a) * STAR_RADIUS;
       n.opacityTarget = 1;
     });
     for (const n of graph.nodes) {
       if (!set.has(n.id) && n.id !== focusId) n.opacityTarget = 0;
-      n.scaleMul = n.id === focusId ? 1.55 : 1;  // 聚焦角色放大
+      n.scaleMul = n.id === focusId ? 1.5 : 1;
     }
   } else if (mode === 'chain') {
     const ms = moviesOfSeries(movieById[focusId].series);
     const set = new Set(ms.map(m => m.id));
-    const n0 = (ms.length - 1) / 2;
+    // 顺序排布: 依各盒宽度累计 (盒子大小不一)
+    let x = 0;
     ms.forEach((mv, i) => {
       const n = graph.byId.get(mv.id);
-      n.target.set((i - n0) * CHAIN_SPACING, 0, 0);
+      const sf = n.sizeFactor;
+      if (i > 0) {
+        const p = graph.byId.get(ms[i - 1].id);
+        x += (p.w0 * p.sizeFactor + n.w0 * sf) / 2 + CHAIN_GAP;
+      }
+      n.target.x = x;
+      n.target.y = 0;
       n.opacityTarget = 1;
+    });
+    const half = x / 2;
+    ms.forEach((mv) => {
+      const n = graph.byId.get(mv.id);
+      n.target.x -= half;
     });
     for (const n of graph.nodes) {
       if (!set.has(n.id)) n.opacityTarget = 0;
@@ -142,18 +152,52 @@ function updateUI() {
   }
 }
 
+// ---------- 视图适配 ----------
+function bboxOf(nodes) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const ext = { w: 0, h: 0 };
+  for (const n of nodes) {
+    graph.extent(n, ext);
+    x0 = Math.min(x0, n.pos.x - ext.w / 2);
+    y0 = Math.min(y0, n.pos.y - ext.h / 2);
+    x1 = Math.max(x1, n.pos.x + ext.w / 2);
+    y1 = Math.max(y1, n.pos.y + ext.h / 2);
+  }
+  return { x0, y0, x1, y1 };
+}
+
+function fitCharacter() {
+  const r = STAR_RADIUS + 60;
+  view.fitBounds(-r, -r - 30, r, r + 30, 26);
+}
+
+function fitChain() {
+  const ms = moviesOfSeries(movieById[focusId].series);
+  const ext = { w: 0, h: 0 };
+  let x0 = Infinity, x1 = -Infinity;
+  for (const mv of ms) {
+    const n = graph.byId.get(mv.id);
+    graph.extent(n, ext);
+    x0 = Math.min(x0, n.target.x - ext.w / 2);
+    x1 = Math.max(x1, n.target.x + ext.w / 2);
+  }
+  view.fitBounds(x0, -ext.h - 30, x1, ext.h + 30, 40);
+}
+
+function fitOverview() {
+  const b = bboxOf(graph.nodes.filter(n => n.opacityTarget > 0));
+  view.fitBounds(b.x0, b.y0, b.x1, b.y1, 40);
+}
+
 // ---------- 模式切换 ----------
 function enterCharacter(id, fromUndo = false) {
   if (!fromUndo) undoStack.push({ mode, focusId });
   mode = 'character';
   focusId = id;
-  // 星状环在 xz 平面, 恢复标准俯视角观察
-  controls._th = 0.9;
-  controls._ph = 1.15;
   computeTargets();
   setEdgesFor();
   graph.highlight(graph.byId.get(id), 'char');
-  controls.focus(new THREE.Vector3(0, 0, 0), fitDistance(STAR_RADIUS + 1.6), 1.05);
+  fitCharacter();
   openCharacter(charById[id], { onMovieClick: enterChain });
   updateUI();
 }
@@ -162,21 +206,10 @@ function enterChain(id, fromUndo = false) {
   if (!fromUndo) undoStack.push({ mode, focusId });
   mode = 'chain';
   focusId = id;
-  const ms = moviesOfSeries(movieById[id].series);
-  const halfLen = ((ms.length - 1) / 2) * CHAIN_SPACING + 1.3;
   computeTargets();
   setEdgesFor();
   graph.highlight(graph.byId.get(id), 'movie');
-  // 1D 链: 相机转正对链的方向, 时间线在屏幕上水平展开
-  controls._th = Math.PI / 2;
-  controls._ph = 1.38;
-  // 按水平方向适配 (垂直只需容纳节点与标签)
-  const vFov = camera.fov * Math.PI / 180;
-  const hFov = 2 * Math.atan(Math.tan(vFov / 2) * camera.aspect);
-  const dh = (halfLen + 1.4) / Math.sin(hFov / 2);
-  const dv = 6.5 / Math.sin(vFov / 2);
-  const target = graph.byId.get(id).target.clone();
-  controls.focus(target, Math.max(dh, dv), 1.05);
+  fitChain();
   openMovie(movieById[id], { onCharClick: enterCharacter });
   updateUI();
 }
@@ -196,53 +229,112 @@ function enterOverview() {
   computeTargets();
   setEdgesFor();
   graph.clearHighlight();
-  const r = bboxRadius(graph.nodes);
-  controls.focus(new THREE.Vector3(0, 0, 0), fitDistance(r), 1.0);
+  fitOverview();
   closePanel();
   updateUI();
 }
 
 // ---------- 交互 ----------
-let downMoved = 0;
-canvas.addEventListener('pointerdown', () => { downMoved = 0; });
+let hoverNode = null;
+let downX = 0, downY = 0, downMoved = 0;
+let dragNode = null, dragOffX = 0, dragOffY = 0;
+let panLastX = 0, panLastY = 0;
+let fling = []; // [{t, wx, wy}] 拖拽轨迹采样
+
+function eventWorld(e) {
+  const rect = canvas.getBoundingClientRect();
+  return view.toWorld(e.clientX - rect.left, e.clientY - rect.top);
+}
+
+function tooltipFor(n) {
+  let t = n.role === 'char'
+    ? `${n.data.cn} · 角色`
+    : `${n.data.cn} (${n.data.year}) · ${seriesById[n.data.series].name}系列`;
+  if (n.id === focusId && mode !== 'overview') t += ' · 再次点击返回';
+  return t;
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  downMoved = 0;
+  downX = e.clientX; downY = e.clientY;
+  const w = eventWorld(e);
+  const n = graph.pick(w.x, w.y);
+  if (n && mode === 'overview') {
+    dragNode = n;
+    dragOffX = w.x - n.pos.x;
+    dragOffY = w.y - n.pos.y;
+    n.pinned = true;
+    fling = [{ t: performance.now(), wx: w.x, wy: w.y }];
+  } else {
+    dragNode = null;
+    panLastX = e.clientX; panLastY = e.clientY;
+  }
+});
+
 canvas.addEventListener('pointermove', (e) => {
-  if (controls._dragging) {
-    downMoved += 1;
+  const rect = canvas.getBoundingClientRect();
+  if (dragNode) {
+    const w = view.toWorld(e.clientX - rect.left, e.clientY - rect.top);
+    dragNode.pos.x = w.x - dragOffX;
+    dragNode.pos.y = w.y - dragOffY;
+    dragNode.target.x = dragNode.pos.x;
+    dragNode.target.y = dragNode.pos.y;
+    const now = performance.now();
+    fling.push({ t: now, wx: w.x, wy: w.y });
+    if (fling.length > 4) fling.shift();
+    downMoved += Math.abs(e.clientX - downX) + Math.abs(e.clientY - downY);
+    downX = e.clientX; downY = e.clientY;
+    tooltip.hidden = true;
     return;
   }
-  // 悬停拾取 -> 提示
-  const rect = canvas.getBoundingClientRect();
-  const ndc = new THREE.Vector2(
-    ((e.clientX - rect.left) / rect.width) * 2 - 1,
-    -((e.clientY - rect.top) / rect.height) * 2 + 1
-  );
-  const node = graph.pick(camera, ndc);
-  if (node) {
+  if (e.buttons & 1) {
+    // 平移
+    view.panBy(e.clientX - panLastX, e.clientY - panLastY);
+    panLastX = e.clientX; panLastY = e.clientY;
+    downMoved += Math.abs(e.clientX - downX) + Math.abs(e.clientY - downY);
+    downX = e.clientX; downY = e.clientY;
+    tooltip.hidden = true;
+    return;
+  }
+  // 悬停
+  const w = view.toWorld(e.clientX - rect.left, e.clientY - rect.top);
+  hoverNode = graph.pick(w.x, w.y);
+  if (hoverNode) {
     canvas.style.cursor = 'pointer';
     tooltip.hidden = false;
-    tooltip.textContent = node.role === 'char'
-      ? `${node.data.cn} · 角色`
-      : `${node.data.cn} (${node.data.year}) · ${seriesById[node.data.series].name}系列`;
-    if (node.id === focusId && mode !== 'overview') {
-      tooltip.textContent += ' · 再次点击返回';
-    }
+    tooltip.textContent = tooltipFor(hoverNode);
     tooltip.style.left = `${e.clientX}px`;
     tooltip.style.top = `${e.clientY - 16}px`;
   } else {
-    canvas.style.cursor = mode !== 'overview' ? 'zoom-out' : 'grab';
+    canvas.style.cursor = 'grab';
     tooltip.hidden = true;
   }
 });
-canvas.addEventListener('pointerleave', () => { tooltip.hidden = true; });
 
 canvas.addEventListener('pointerup', (e) => {
-  if (downMoved > 6 || e.button === 2) return;
+  if (dragNode) {
+    if (downMoved > 5) {
+      // 真拖拽: 依轨迹给个甩出速度 (px/s)
+      if (fling.length >= 2) {
+        const a = fling[0], b = fling[fling.length - 1];
+        const dt = Math.max((b.t - a.t) / 1000, 0.016);
+        dragNode.vel.x = (b.wx - a.wx) / dt * 0.25;
+        dragNode.vel.y = (b.wy - a.wy) / dt * 0.25;
+      }
+      dragNode.pinned = false;
+      dragNode = null;
+      fling = [];
+      return;
+    }
+    // 未拖动: 视为点击, 走下方聚焦逻辑
+    dragNode.pinned = false;
+    dragNode = null;
+    fling = [];
+  }
+  if (downMoved > 5 || e.button === 2) return;
   const rect = canvas.getBoundingClientRect();
-  const ndc = new THREE.Vector2(
-    ((e.clientX - rect.left) / rect.width) * 2 - 1,
-    -((e.clientY - rect.top) / rect.height) * 2 + 1
-  );
-  const node = graph.pick(camera, ndc);
+  const w = view.toWorld(e.clientX - rect.left, e.clientY - rect.top);
+  const node = graph.pick(w.x, w.y);
   if (node) {
     // 点击当前聚焦的同一节点 -> 平滑 undo 返回上一层
     if (focusId === node.id && mode !== 'overview') {
@@ -257,18 +349,86 @@ canvas.addEventListener('pointerup', (e) => {
   }
 });
 
+canvas.addEventListener('pointerleave', () => {
+  hoverNode = null;
+  tooltip.hidden = true;
+});
+
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const rect = canvas.getBoundingClientRect();
+  const fx = e.clientX - rect.left, fy = e.clientY - rect.top;
+  view.zoomAt(fx, fy, Math.exp(-e.deltaY * 0.0012));
+}, { passive: false });
+
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && mode !== 'overview') enterOverview();
 });
 resetBtn.addEventListener('click', enterOverview);
 window.addEventListener('mc:reset', enterOverview);
 
+// 窗口尺寸变化时重新适配当前模式 (桌面窗口可自由缩放)
+let resizeT = null;
+window.addEventListener('resize', () => {
+  clearTimeout(resizeT);
+  resizeT = setTimeout(() => {
+    if (mode === 'overview') fitOverview();
+    else if (mode === 'character') fitCharacter();
+    else fitChain();
+  }, 150);
+});
+
+// ---------- 布局参数滑条 (左下角卡片) ----------
+const sl = (id) => document.getElementById(id);
+const sliders = [
+  { id: "repulsion", label: "斥力", get: () => sim.p.REPULSION / 2000, set: (v) => { sim.p.REPULSION = 2000 * v; } },
+  { id: "linklen", label: "连线长度", get: () => sim.p.REST_MUL, set: (v) => { sim.p.REST_MUL = v; } },
+  { id: "center", label: "向心力", get: () => sim.p.CENTER_K, set: (v) => { sim.p.CENTER_K = v; } },
+  { id: "linkk", label: "连线强度", get: () => sim.p.K_MUL, set: (v) => { sim.p.K_MUL = v; } },
+];
+const sliderMeta = {
+  repulsion: { min: 0.2, max: 3, step: 0.05, fmt: (v) => v.toFixed(2) },
+  linklen: { min: 0.5, max: 1.6, step: 0.02, fmt: (v) => v.toFixed(2) },
+  center: { min: 0, max: 0.012, step: 0.0002, fmt: (v) => v.toFixed(4) },
+  linkk: { min: 0, max: 2, step: 0.05, fmt: (v) => v.toFixed(2) },
+};
+for (const s of sliders) {
+  const input = sl(`sl-${s.id}`);
+  const val = sl(`v-${s.id}`);
+  const m = sliderMeta[s.id];
+  input.min = m.min; input.max = m.max; input.step = m.step;
+  input.value = s.get();
+  val.textContent = m.fmt(s.get());
+  input.addEventListener('input', () => {
+    const v = parseFloat(input.value);
+    s.set(v);
+    val.textContent = m.fmt(v);
+    // 大幅度改参时给一点随机扰动, 避免布局卡在对称构型
+    if (s.id === 'repulsion') {
+      for (const n of graph.nodes) {
+        n.vel.x += (Math.random() - 0.5) * 4;
+        n.vel.y += (Math.random() - 0.5) * 4;
+      }
+    }
+  });
+}
+sl('s-reset').addEventListener('click', () => {
+  // 直接复位参数
+  sim.p.REPULSION = 2000; sim.p.REST_MUL = 1; sim.p.CENTER_K = 0.0035; sim.p.K_MUL = 1;
+  for (const s of sliders) {
+    const input = sl(`sl-${s.id}`);
+    const m = sliderMeta[s.id];
+    const def = { repulsion: 1, linklen: 1, center: 0.0035, linkk: 1 }[s.id];
+    input.value = def;
+    sl(`v-${s.id}`).textContent = m.fmt(def);
+  }
+});
+
 // ---------- 初始视图 ----------
 setEdgesFor();
-const r0 = bboxRadius(graph.nodes);
-controls.target.set(0, 0, 0);
-controls.radius = controls._r = Math.max(fitDistance(r0), 30);
-controls._ph = 1.12;
+fitOverview();
+// 碰撞分离让布局在启动后继续放松, 2.5s 后重适配一次获得完美取景
+setTimeout(() => { if (mode === 'overview') fitOverview(); }, 2500);
 updateUI();
 
 // ---------- 主循环 ----------
@@ -278,6 +438,8 @@ let lastRun = 0;
 let last = 0;
 let frames = 0;
 let dtSum = 0;
+const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
 function loop(now) {
   if (now - lastRun < 12) { requestAnimationFrame(loop); return; }
   lastRun = now;
@@ -294,10 +456,27 @@ function loop(now) {
     graph.ease(dt);
   }
 
-  graph.update(dt, now / 1000);
-  controls.update(dt);
-  stars.rotation.y += dt * 0.006;
-  renderer.render(scene, camera);
+  graph.fades(dt);
+  view.update(dt);
+
+  // 渲染
+  const vw = view.w, vh = view.h;
+  if (canvas.style.width !== vw + "px") {
+    canvas.style.width = vw + "px";
+    canvas.style.height = vh + "px";
+  }
+  if (canvas.width !== Math.round(vw * dpr) || canvas.height !== Math.round(vh * dpr)) {
+    canvas.width = Math.round(vw * dpr);
+    canvas.height = Math.round(vh * dpr);
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = "#1a1b26";
+  ctx.fillRect(0, 0, vw, vh);
+  ctx.translate(vw / 2, vh / 2);
+  ctx.scale(view.s, view.s);
+  ctx.translate(-view.x, -view.y);
+  graph.draw(ctx, view, now / 1000, hoverNode);
+
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
@@ -317,48 +496,33 @@ window.__app = {
   enterCharacter,
   enterChain,
   enterOverview,
-  /** 节点 id -> 屏幕坐标 (点击测试用) */
+  /** 节点 id -> 屏幕坐标 */
   projectNode: (id) => {
     const n = graph.byId.get(id);
     if (!n) return null;
-    const v = n.pos.clone().project(camera);
-    const rect = canvas.getBoundingClientRect();
-    return {
-      x: Math.round((v.x + 1) / 2 * rect.width),
-      y: Math.round((1 - v.y) / 2 * rect.height),
-      visible: n.mesh.visible,
-    };
+    const p = view.toScreen(n.pos.x, n.pos.y);
+    return { x: Math.round(p.x), y: Math.round(p.y), visible: n.opacity > 0.02 };
   },
   /** 屏幕坐标 -> 命中节点 id */
   pickAt: (x, y) => {
-    const rect = canvas.getBoundingClientRect();
-    const ndc = new THREE.Vector2(
-      ((x - rect.left) / rect.width) * 2 - 1,
-      -((y - rect.top) / rect.height) * 2 + 1
-    );
-    const n = graph.pick(camera, ndc);
+    const w = view.toWorld(x, y);
+    const n = graph.pick(w.x, w.y);
     return n ? { id: n.id, role: n.role } : null;
   },
-  stats: () => ({
-    mode, focusId,
-    visibleNodes: graph.nodes.filter(n => n.mesh.visible).length,
-    bbox: bboxRadius(graph.nodes.filter(n => n.mesh.visible)),
-    camera: camera.position.toArray().map(v => Math.round(v * 10) / 10),
-    radius: Math.round(controls.radius * 10) / 10,
-    cam: {
-      th: Math.round(controls._th * 100) / 100,
-      theta: Math.round(controls.theta * 100) / 100,
-      ph: Math.round(controls._ph * 100) / 100,
-      phi: Math.round(controls.phi * 100) / 100,
-      tween: !!controls.tween,
-    },
-    panelOpen: document.getElementById('panel').classList.contains('open'),
-    panelText: (inner0() || '').slice(0, 120),
-    frames,
-    dtSum: Math.round(dtSum * 100) / 100,
-    errors: window.__errs.slice(),
-  }),
+  stats: () => {
+    const vis = graph.nodes.filter(n => n.opacity > 0.02);
+    let r = 0;
+    for (const n of vis) r = Math.max(r, Math.hypot(n.pos.x, n.pos.y));
+    return {
+      mode, focusId,
+      visibleNodes: vis.length,
+      bbox: Math.round(r * 10) / 10,
+      view: { x: Math.round(view.x), y: Math.round(view.y), s: Math.round(view.s * 100) / 100 },
+      panelOpen: document.getElementById('panel').classList.contains('open'),
+      panelText: (document.querySelector('.p-inner')?.innerText || '').slice(0, 120),
+      frames,
+      dtSum: Math.round(dtSum * 100) / 100,
+      errors: window.__errs.slice(),
+    };
+  },
 };
-function inner0() {
-  return document.querySelector('.p-inner') ? document.querySelector('.p-inner').innerText : '';
-}

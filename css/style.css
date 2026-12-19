@@ -1,14 +1,18 @@
 /* ============================================================
-   MarvelCosmos — 暗色主题界面层
+   MarvelCosmos — Tokyo Night 暗色主题 (Obsidian Graph 风格)
+   调色板: bg #1a1b26 / 面板 #16161e·#24283b / 前景 #c0caf5
    ============================================================ */
 :root {
-  --bg: #07090f;
-  --accent: #e62429;
-  --accent-soft: #ff6b6b;
-  --text: #e8ecf5;
-  --muted: #8b94a8;
-  --card: rgba(13, 17, 28, 0.82);
-  --border: rgba(255, 255, 255, 0.08);
+  --bg: #1a1b26;
+  --bg-soft: #16161e;
+  --surface: #24283b;
+  --border: #2c3150;
+  --fg: #c0caf5;
+  --muted: #a9b1d6;
+  --comment: #565f89;
+  --blue: #7aa2f7;
+  --red: #f7768e;
+  --card: rgba(22, 22, 30, 0.86);
 }
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -17,56 +21,109 @@ html, body {
   height: 100%;
   overflow: hidden;
   background: var(--bg);
-  color: var(--text);
+  color: var(--fg);
   font-family: "Segoe UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
-#c { position: fixed; inset: 0; display: block; }
+#c { position: fixed; inset: 0; display: block; cursor: grab; }
 
 /* ---------- 左上信息区 ---------- */
 #hud {
   position: fixed; top: 26px; left: 30px;
   pointer-events: none; user-select: none; z-index: 4;
 }
-.brand { font-size: 21px; font-weight: 800; letter-spacing: 0.16em; }
-.brand .logo { color: var(--accent); }
-.brand .logo-sub { color: #51607d; }
+.brand { font-size: 21px; font-weight: 800; letter-spacing: 0.18em; }
+.brand .logo { color: var(--blue); }
+.brand .logo-sub { color: var(--comment); }
 .sub { margin-top: 7px; font-size: 12.5px; color: var(--muted); letter-spacing: 0.06em; }
-#hud-stats { margin-top: 3px; font-size: 11.5px; color: #5d6880; letter-spacing: 0.04em; }
+#hud-stats { margin-top: 3px; font-size: 11.5px; color: var(--comment); letter-spacing: 0.04em; }
 
 .legend { margin-top: 16px; font-size: 12px; color: var(--muted); display: flex; gap: 18px; align-items: center; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .legend .dot {
-  width: 11px; height: 11px; border-radius: 50%;
-  background: radial-gradient(circle at 32% 32%, #ffe3b8, #c96a4f 62%, #7c3a2c);
-  border: 2px solid #e8a08a;
-  box-shadow: 0 0 8px rgba(201, 106, 79, 0.55);
+  width: 13px; height: 13px; border-radius: 50%;
+  background: radial-gradient(circle at 32% 32%, #ffd9a8, #c07a4f 62%, #7a4630);
+  border: 2px solid #e0af68;
 }
-.legend .dia {
-  width: 8px; height: 8px; transform: rotate(45deg);
-  background: linear-gradient(135deg, #8fb6ee, #31548c);
-  box-shadow: 0 0 8px rgba(79, 143, 216, 0.55);
+.legend .box {
+  width: 13px; height: 10px; border-radius: 3px;
+  background: var(--surface);
+  border: 1.5px solid var(--blue);
 }
 .legend .ln {
   width: 18px; height: 2px;
-  background: linear-gradient(90deg, var(--accent), #ff9a9a);
+  background: linear-gradient(90deg, var(--blue), #bb9af7);
   opacity: 0.85;
 }
 
 #focus-chip {
   margin-top: 16px; display: inline-block;
-  padding: 7px 13px; border-radius: 10px;
-  background: rgba(230, 36, 41, 0.14);
-  border: 1px solid rgba(230, 36, 41, 0.4);
-  font-size: 12.5px; color: #ffd7d7;
+  padding: 7px 13px; border-radius: 8px;
+  background: rgba(122, 162, 247, 0.14);
+  border: 1px solid rgba(122, 162, 247, 0.42);
+  font-size: 12.5px; color: #b4c8ff;
   letter-spacing: 0.04em;
+}
+
+/* ---------- 左下参数卡片 ---------- */
+#settings {
+  position: fixed; left: 30px; bottom: 46px; z-index: 5;
+  width: 232px; padding: 14px 16px 12px;
+  background: var(--card);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.4);
+  user-select: none;
+}
+.s-head {
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 11.5px; letter-spacing: 0.14em;
+  color: var(--muted); margin-bottom: 10px;
+}
+#s-reset {
+  width: 22px; height: 22px; border-radius: 6px;
+  background: transparent; border: 1px solid var(--border);
+  color: var(--muted); cursor: pointer; font-size: 12px; line-height: 1;
+  transition: background 0.15s, color 0.15s;
+}
+#s-reset:hover { background: rgba(255, 255, 255, 0.08); color: var(--fg); }
+
+.s-row {
+  display: grid; grid-template-columns: 52px 1fr 40px;
+  align-items: center; gap: 8px; margin-top: 8px;
+}
+.s-row label { font-size: 11.5px; color: var(--muted); }
+.s-val { font-size: 10.5px; color: var(--comment); text-align: right; font-variant-numeric: tabular-nums; }
+
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px; border-radius: 2px;
+  background: #2f3549;
+  outline: none; cursor: pointer;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 13px; height: 13px; border-radius: 50%;
+  background: var(--blue);
+  border: 2px solid #1a1b26;
+  box-shadow: 0 0 0 1px var(--blue);
+  transition: transform 0.12s;
+}
+input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.18); }
+input[type="range"]::-moz-range-thumb {
+  width: 11px; height: 11px; border-radius: 50%;
+  background: var(--blue); border: 2px solid #1a1b26;
 }
 
 /* ---------- 底部提示 ---------- */
 #hint {
-  position: fixed; left: 30px; bottom: 22px;
-  font-size: 11.5px; color: #57627a; letter-spacing: 0.05em;
+  position: fixed; left: 30px; bottom: 20px;
+  font-size: 11.5px; color: var(--comment); letter-spacing: 0.05em;
   pointer-events: none; user-select: none; z-index: 4;
 }
 
@@ -75,26 +132,26 @@ html, body {
   position: fixed; left: 50%; bottom: 24px;
   transform: translateX(-50%);
   padding: 10px 22px; border-radius: 999px;
-  background: rgba(13, 17, 28, 0.88);
+  background: rgba(22, 22, 30, 0.88);
   backdrop-filter: blur(10px);
-  color: var(--text);
+  color: var(--fg);
   border: 1px solid var(--border);
   font-size: 13px; letter-spacing: 0.06em;
   cursor: pointer; z-index: 6;
   transition: border-color 0.2s, color 0.2s;
   font-family: inherit;
 }
-#reset:hover { border-color: rgba(230, 36, 41, 0.65); color: #ffd7d7; }
+#reset:hover { border-color: rgba(122, 162, 247, 0.7); color: #b4c8ff; }
 
 /* ---------- 悬浮提示 ---------- */
 #tooltip {
   position: fixed; z-index: 20;
   transform: translate(-50%, -115%);
-  background: rgba(8, 11, 20, 0.92);
+  background: rgba(15, 16, 25, 0.94);
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 5px 11px;
-  font-size: 12px; color: var(--text);
+  font-size: 12px; color: var(--fg);
   pointer-events: none; white-space: nowrap;
   backdrop-filter: blur(6px);
 }
@@ -116,25 +173,25 @@ html, body {
 
 .p-inner { height: 100%; overflow-y: auto; padding: 28px 24px 70px; }
 .p-inner::-webkit-scrollbar { width: 6px; }
-.p-inner::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.12); border-radius: 3px; }
+.p-inner::-webkit-scrollbar-thumb { background: #2f3549; border-radius: 3px; }
 
 #panel-close {
   position: absolute; top: 16px; right: 18px;
-  width: 34px; height: 34px; border-radius: 10px;
-  background: rgba(255, 255, 255, 0.06);
+  width: 34px; height: 34px; border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
   color: var(--muted);
   border: 1px solid var(--border);
   cursor: pointer; font-size: 14px; z-index: 2;
   transition: background 0.18s, color 0.18s;
   font-family: inherit;
 }
-#panel-close:hover { background: rgba(255, 255, 255, 0.13); color: #fff; }
+#panel-close:hover { background: rgba(255, 255, 255, 0.12); color: #fff; }
 
 .p-hero {
-  width: 100%; height: 250px; border-radius: 16px;
+  width: 100%; height: 250px; border-radius: 14px;
   overflow: hidden; border: 1px solid var(--border);
   margin-bottom: 20px; position: relative;
-  background: linear-gradient(160deg, rgba(230, 36, 41, 0.16), rgba(13, 16, 28, 0.5));
+  background: linear-gradient(160deg, rgba(122, 162, 247, 0.13), rgba(22, 22, 30, 0.5));
 }
 /* 背景层: 同一张照片放大模糊垫底, 前景层完整显示不裁剪 (解决切头问题) */
 .p-hero-bg {
@@ -149,15 +206,15 @@ html, body {
 }
 .p-hero-fallback {
   height: 100%; display: flex; align-items: center; justify-content: center;
-  font-size: 82px; font-weight: 800; color: rgba(255, 255, 255, 0.85);
+  font-size: 82px; font-weight: 800; color: rgba(192, 202, 245, 0.85);
 }
 
 .p-movie-hero {
   display: flex; flex-direction: column; justify-content: flex-end;
   padding: 22px;
   background:
-    linear-gradient(180deg, transparent 30%, rgba(7, 9, 15, 0.88) 100%),
-    radial-gradient(120% 130% at 15% 0%, color-mix(in srgb, var(--sc) 55%, transparent), rgba(13, 16, 28, 0.55));
+    linear-gradient(180deg, transparent 30%, rgba(26, 27, 38, 0.9) 100%),
+    radial-gradient(120% 130% at 15% 0%, color-mix(in srgb, var(--sc) 50%, transparent), rgba(22, 22, 30, 0.55));
 }
 .p-movie-title { font-size: 27px; font-weight: 800; letter-spacing: 0.02em; }
 .p-movie-en { font-size: 12.5px; color: var(--muted); margin-top: 5px; letter-spacing: 0.08em; text-transform: uppercase; }
@@ -168,36 +225,36 @@ html, body {
 .p-block { margin-top: 16px; }
 .p-row {
   display: flex; gap: 12px; font-size: 13.5px;
-  padding: 10px 13px; background: rgba(255, 255, 255, 0.04);
-  border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.04);
+  padding: 10px 13px; background: rgba(255, 255, 255, 0.035);
+  border-radius: 10px; border: 1px solid var(--border);
 }
 .p-k { color: var(--muted); flex-shrink: 0; }
-.p-v { color: var(--text); }
+.p-v { color: var(--fg); }
 
 .p-sec {
   margin-top: 22px; margin-bottom: 11px;
   font-size: 11.5px; letter-spacing: 0.16em;
-  color: var(--muted); text-transform: uppercase;
+  color: var(--comment); text-transform: uppercase;
 }
 
 .p-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip {
   font-size: 12.5px; padding: 6px 12px; border-radius: 999px;
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(255, 255, 255, 0.045);
   border: 1px solid var(--border);
-  color: #c6cddd; user-select: none;
+  color: #a9b1d6; user-select: none;
 }
 .chip[data-nav] {
   cursor: pointer;
   transition: background 0.18s, border-color 0.18s, color 0.18s;
 }
 .chip[data-nav]:hover {
-  background: rgba(230, 36, 41, 0.24);
-  border-color: rgba(230, 36, 41, 0.6);
+  background: rgba(122, 162, 247, 0.2);
+  border-color: rgba(122, 162, 247, 0.6);
   color: #fff;
 }
 
-.p-synopsis { font-size: 13.5px; line-height: 1.9; color: #b9c1d4; }
+.p-synopsis { font-size: 13.5px; line-height: 1.9; color: #a9b1d6; }
 
 .p-bili {
   display: block; margin-top: 20px;

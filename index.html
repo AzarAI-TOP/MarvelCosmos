@@ -5,25 +5,33 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'">
-  <title>MarvelCosmos · 漫威宇宙 3D 网络</title>
+  <title>MarvelCosmos · 漫威宇宙 2D 关系网络</title>
   <link rel="stylesheet" href="./css/style.css">
 </head>
 <body>
   <canvas id="c"></canvas>
 
   <div id="hud">
-    <div class="brand"><span class="logo">M</span>ARVEL <span class="logo-sub">COSMOS</span></div>
+    <div class="brand"><span class="logo">MARVEL</span> <span class="logo-sub">COSMOS</span></div>
     <div class="sub">漫威电影宇宙 · 角色与电影关系网络</div>
     <div id="hud-stats"></div>
     <div class="legend">
       <span><i class="dot"></i>角色</span>
-      <span><i class="dia"></i>电影</span>
+      <span><i class="box"></i>电影</span>
       <span><i class="ln"></i>系列时间线</span>
     </div>
     <div id="focus-chip" hidden></div>
   </div>
 
-  <div id="hint">拖拽旋转 · 滚轮缩放 · 右键平移 · 点击节点聚焦 · 点击同一节点返回 · Esc / 空白处返回总览</div>
+  <div id="settings">
+    <div class="s-head">布局参数 <button id="s-reset" title="恢复默认">↺</button></div>
+    <div class="s-row"><label for="sl-repulsion">斥力</label><input type="range" id="sl-repulsion"><span class="s-val" id="v-repulsion"></span></div>
+    <div class="s-row"><label for="sl-linklen">连线长度</label><input type="range" id="sl-linklen"><span class="s-val" id="v-linklen"></span></div>
+    <div class="s-row"><label for="sl-center">向心力</label><input type="range" id="sl-center"><span class="s-val" id="v-center"></span></div>
+    <div class="s-row"><label for="sl-linkk">连线强度</label><input type="range" id="sl-linkk"><span class="s-val" id="v-linkk"></span></div>
+  </div>
+
+  <div id="hint">拖拽节点 · 拖拽空白平移 · 滚轮缩放 · 点击节点聚焦 · 点击同一节点返回 · Esc 返回总览</div>
 
   <button id="reset" hidden>↩ 返回总览</button>
 

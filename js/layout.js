@@ -1,17 +1,24 @@
 // ============================================================
-// 3D 力导向布局 — 手写物理模拟 (O(n²) 斥力 + 弹簧 + 向心引力)
-// 仅 76 个节点, 直接全对计算, 零依赖
+// 2D 力导向布局 — 手写物理模拟 (O(n²) 斥力 + 弹簧 + 向心引力)
+// 76 个节点全对计算, 零依赖; 坐标单位为像素 (z 恒为 0)
+// params 可运行时修改 (左下角滑条实时调参)
 // ============================================================
 
-const REPULSION = 1.2;      // 库仑斥力常数 (F = k / d²)
-const REPULSION_CAP = 6;    // 单对斥力上限, 防止爆炸
-const CENTER_K = 0.0035;    // 向心引力系数
-const DAMPING = 0.9;        // 每次迭代的速度衰减
-const MAX_SPEED = 0.9;      // 速度上限
+// 基准参数 (滑条默认值对应的实际数值)
+export const BASE_PARAMS = {
+  REPULSION: 2000,    // 库仑斥力常数 (F = k / d²)
+  REPULSION_CAP: 80,  // 单对斥力上限, 防止爆炸
+  CENTER_K: 0.0035,   // 向心引力系数
+  DAMPING: 0.9,       // 每次迭代的速度衰减
+  MAX_SPEED: 12,      // 速度上限 (px/迭代)
+  REST_MUL: 1,        // 弹簧静止长度倍率
+  K_MUL: 1,           // 弹簧强度倍率
+};
 
 export class Sim {
-  constructor(nodes) {
+  constructor(nodes, params = {}) {
     this.nodes = nodes;
+    this.p = { ...BASE_PARAMS, ...params };
     this.springs = []; // {a, b, rest, k}
   }
 
@@ -21,12 +28,10 @@ export class Sim {
 
   reset() {
     for (const n of this.nodes) {
-      n.pos.set(
-        (Math.random() - 0.5) * 10,
-        (Math.random() - 0.5) * 10,
-        (Math.random() - 0.5) * 10
-      );
-      n.vel.set(0, 0, 0);
+      n.pos.x = (Math.random() - 0.5) * 120;
+      n.pos.y = (Math.random() - 0.5) * 120;
+      n.pos.z = 0;
+      n.vel.x = n.vel.y = n.vel.z = 0;
     }
   }
 
@@ -37,6 +42,7 @@ export class Sim {
 
   step(h) {
     const ns = this.nodes, n = ns.length;
+    const p = this.p;
 
     // 斥力 + 向心引力
     for (let i = 0; i < n; i++) {
@@ -45,42 +51,63 @@ export class Sim {
         const b = ns[j];
         let dx = a.pos.x - b.pos.x;
         let dy = a.pos.y - b.pos.y;
-        let dz = a.pos.z - b.pos.z;
-        let d2 = dx * dx + dy * dy + dz * dz;
-        if (d2 < 0.09) { d2 = 0.09; dx = Math.random() - 0.5; dy = Math.random() - 0.5; dz = Math.random() - 0.5; }
+        let d2 = dx * dx + dy * dy;
+        if (d2 < 0.09) { d2 = 0.09; dx = Math.random() - 0.5; dy = Math.random() - 0.5; }
         const d = Math.sqrt(d2);
-        const f = Math.min(REPULSION / d2, REPULSION_CAP) / d;
-        const fx = dx * f, fy = dy * f, fz = dz * f;
-        a.vel.x += fx * h; a.vel.y += fy * h; a.vel.z += fz * h;
-        b.vel.x -= fx * h; b.vel.y -= fy * h; b.vel.z -= fz * h;
+        const f = Math.min(p.REPULSION / d2, p.REPULSION_CAP) / d;
+        const fx = dx * f, fy = dy * f;
+        a.vel.x += fx * h; a.vel.y += fy * h;
+        b.vel.x -= fx * h; b.vel.y -= fy * h;
       }
-      a.vel.x -= a.pos.x * CENTER_K * h;
-      a.vel.y -= a.pos.y * CENTER_K * h;
-      a.vel.z -= a.pos.z * CENTER_K * h;
+      a.vel.x -= a.pos.x * p.CENTER_K * h;
+      a.vel.y -= a.pos.y * p.CENTER_K * h;
     }
 
     // 弹簧
     for (const s of this.springs) {
       const a = s.a, b = s.b;
-      const dx = b.pos.x - a.pos.x, dy = b.pos.y - a.pos.y, dz = b.pos.z - a.pos.z;
-      const d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6;
-      const f = s.k * (d - s.rest);
-      const fx = (dx / d) * f * h, fy = (dy / d) * f * h, fz = (dz / d) * f * h;
-      a.vel.x += fx; a.vel.y += fy; a.vel.z += fz;
-      b.vel.x -= fx; b.vel.y -= fy; b.vel.z -= fz;
+      const dx = b.pos.x - a.pos.x, dy = b.pos.y - a.pos.y;
+      const d = Math.sqrt(dx * dx + dy * dy) || 1e-6;
+      const f = s.k * p.K_MUL * (d - s.rest * p.REST_MUL);
+      const fx = (dx / d) * f * h, fy = (dy / d) * f * h;
+      a.vel.x += fx; a.vel.y += fy;
+      b.vel.x -= fx; b.vel.y -= fy;
     }
 
     // 积分
     for (const nd of ns) {
-      const sp2 = nd.vel.x * nd.vel.x + nd.vel.y * nd.vel.y + nd.vel.z * nd.vel.z;
-      if (sp2 > MAX_SPEED * MAX_SPEED) {
-        const s = MAX_SPEED / Math.sqrt(sp2);
-        nd.vel.x *= s; nd.vel.y *= s; nd.vel.z *= s;
+      if (nd.pinned) { nd.vel.x = nd.vel.y = 0; continue; }
+      const sp2 = nd.vel.x * nd.vel.x + nd.vel.y * nd.vel.y;
+      if (sp2 > p.MAX_SPEED * p.MAX_SPEED) {
+        const s = p.MAX_SPEED / Math.sqrt(sp2);
+        nd.vel.x *= s; nd.vel.y *= s;
       }
-      nd.vel.x *= DAMPING; nd.vel.y *= DAMPING; nd.vel.z *= DAMPING;
+      nd.vel.x *= p.DAMPING; nd.vel.y *= p.DAMPING;
       nd.pos.x += nd.vel.x * h;
       nd.pos.y += nd.vel.y * h;
-      nd.pos.z += nd.vel.z * h;
+    }
+
+    // 碰撞分离 (直接位移, d3-collide 风格): 枢纽节点的弹簧网拉力远超
+    // 单对斥力, 必须每步直接把重叠对推开才能保证净间距
+    const COLLIDE_PAD = 16;
+    for (let i = 0; i < n; i++) {
+      const a = ns[i];
+      for (let j = i + 1; j < n; j++) {
+        const b = ns[j];
+        let dx = a.pos.x - b.pos.x;
+        let dy = a.pos.y - b.pos.y;
+        let d = Math.sqrt(dx * dx + dy * dy);
+        const minD = (a.radius || 0) + (b.radius || 0) + COLLIDE_PAD;
+        if (d >= minD || d < 1e-6) continue;
+        const push = (minD - d) / 2;
+        const ux = dx / d, uy = dy / d;
+        const wa = a.pinned ? 0 : 1, wb = b.pinned ? 0 : 1;
+        const wsum = wa + wb || 1;
+        a.pos.x += ux * push * wa * 2 / wsum;
+        a.pos.y += uy * push * wa * 2 / wsum;
+        b.pos.x -= ux * push * wb * 2 / wsum;
+        b.pos.y -= uy * push * wb * 2 / wsum;
+      }
     }
   }
 }
