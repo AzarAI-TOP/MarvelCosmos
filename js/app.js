@@ -33,6 +33,8 @@ const sim = new Sim(graph.nodes);
 sim.reset(6);
 let introBudget = 700;
 let sliderBudget = 0;
+let sliderSettling = false; // 滑条预算结束后做收敛终结
+let settleTween = null;     // 收敛终结的补间动画 {t, dur, pre[], post[]}
 
 // 出入度定标: 节点大小与连接数正相关 (对数缩放, 幅度加大 0.75~1.75x)
 for (const n of graph.nodes) {
@@ -444,17 +446,22 @@ window.addEventListener('resize', () => {
 
 // ---------- 布局参数滑条 (左下角卡片, 实时生效) ----------
 const sl = (id) => document.getElementById(id);
+let centerVal = 0.006;    // 向心力滑条当前值
+let tightenBoost = false; // 收紧方向: 重排期间向心力 x4, 打破松散吸引子
 const sliders = [
-  { id: "spacing", label: "节点间距", get: () => sim.p.COLLIDE_PAD, set: (v) => { sim.p.COLLIDE_PAD = v; } },
-  { id: "repulsion", label: "斥力", get: () => sim.p.REPULSION / 60, set: (v) => { sim.p.REPULSION = 60 * v; } },
-  { id: "linklen", label: "连线长度", get: () => sim.p.REST_MUL, set: (v) => { sim.p.REST_MUL = v; } },
-  { id: "linkk", label: "连线强度", get: () => sim.p.K_MUL, set: (v) => { sim.p.K_MUL = v; } },
+  { id: "spacing", label: "节点间距", tightenWhenLower: true, get: () => sim.p.COLLIDE_PAD, set: (v) => { sim.p.COLLIDE_PAD = v; } },
+  { id: "repulsion", label: "斥力", tightenWhenLower: true, get: () => sim.p.REPULSION / 60, set: (v) => { sim.p.REPULSION = 60 * v; } },
+  { id: "linklen", label: "连线长度", tightenWhenLower: true, get: () => sim.p.REST_MUL, set: (v) => { sim.p.REST_MUL = v; } },
+  { id: "center", label: "向心力", tightenWhenLower: false, get: () => centerVal, set: (v) => { centerVal = v; applyCenter(); } },
 ];
+function applyCenter() {
+  sim.p.CENTER_K = centerVal * (tightenBoost ? 4 : 1);
+}
 const sliderMeta = {
   spacing: { min: 6, max: 48, step: 1, def: 16, fmt: (v) => v.toFixed(0) },
-  repulsion: { min: 0.1, max: 4, step: 0.05, def: 1, fmt: (v) => v.toFixed(2) },
+  repulsion: { min: 0.1, max: 6, step: 0.05, def: 1, fmt: (v) => v.toFixed(2) },
   linklen: { min: 0.4, max: 2.2, step: 0.02, def: 1, fmt: (v) => v.toFixed(2) },
-  linkk: { min: 0, max: 2, step: 0.05, def: 1, fmt: (v) => v.toFixed(2) },
+  center: { min: 0.001, max: 0.012, step: 0.0002, def: 0.006, fmt: (v) => v.toFixed(4) },
 };
 for (const s of sliders) {
   const input = sl(`sl-${s.id}`);
@@ -463,31 +470,53 @@ for (const s of sliders) {
   input.min = m.min; input.max = m.max; input.step = m.step;
   input.value = s.get();
   val.textContent = m.fmt(s.get());
+  s.last = s.get();
   input.addEventListener('input', () => {
     const v = parseFloat(input.value);
+    // 方向感知: 收紧方向 (斥力/间距/连线长度调小, 向心力调大) 打破松散吸引子
+    tightenBoost = s.tightenWhenLower ? v < s.last : v > s.last;
+    applyCenter();
+    s.last = v;
     s.set(v);
     val.textContent = m.fmt(v);
-    // Obsidian 式重排: 参数变化后重注积分预算 + 速度清零,
-    // 图形跟随滑条实时重排 (连续拖动时预算持续补充, 手感跟随)
-    sliderBudget = Math.max(sliderBudget, 360);
-    for (const n of graph.nodes) n.vel.x = n.vel.y = 0;
+    // Obsidian 式重排: 大步长积分预算 (h=0.4) + 随机踢动
+    sliderBudget = Math.max(sliderBudget, 700);
+    sliderSettling = true;
+    settleTween = null; // 取消进行中的终结补间
+    for (const n of graph.nodes) {
+      n.vel.x = (Math.random() - 0.5) * 6;
+      n.vel.y = (Math.random() - 0.5) * 6;
+    }
   });
 }
 sl('s-reset').addEventListener('click', () => {
   sim.p.COLLIDE_PAD = 16; sim.p.REPULSION = 60;
-  sim.p.REST_MUL = 1; sim.p.CENTER_K = 0.006; sim.p.K_MUL = 1;
+  sim.p.REST_MUL = 1; sim.p.K_MUL = 1;
+  centerVal = 0.006;
+  tightenBoost = true; // 复位视为收紧: 从任何扩张状态可靠回归
+  applyCenter();
   for (const s of sliders) {
     const input = sl(`sl-${s.id}`);
     const m = sliderMeta[s.id];
     input.value = m.def;
     sl(`v-${s.id}`).textContent = m.fmt(m.def);
+    s.last = m.def;
   }
-  // 复位也触发一次重排动画
-  sliderBudget = Math.max(sliderBudget, 400);
-  for (const n of graph.nodes) n.vel.x = n.vel.y = 0;
+  // 复位也触发一次重排动画 (带洗牌反馈)
+  sliderBudget = Math.max(sliderBudget, 700);
+  sliderSettling = true;
+  settleTween = null;
+  for (const n of graph.nodes) {
+    n.vel.x = (Math.random() - 0.5) * 6;
+    n.vel.y = (Math.random() - 0.5) * 6;
+  }
 });
 
 // ---------- 初始视图 ----------
+function easeOutCubic(k) {
+  return 1 - Math.pow(1 - k, 3);
+}
+
 setEdgesFor();
 fitOverview();
 // 入场动画结束 (~9.5s) 后重适配一次获得完美取景
@@ -514,13 +543,14 @@ function loop(now) {
 
   if (mode === 'overview') {
     const tNow = now / 1000 - bootT;
-    // 高强度积分预算: 启动绽放 (慢速) / 滑条重排 (快速, 跟随拖动)
+    // 高强度积分预算: 启动绽放 (慢速小步) / 滑条重排 (快速大步, 跟随拖动)
     let take = 0;
+    let hStep = 0.12;
     if (introBudget > 0) take = 2;
-    if (sliderBudget > 0) take = Math.max(take, 8);
+    if (sliderBudget > 0) { take = Math.max(take, 8); hStep = 0.4; }
     if (take > 0) {
       for (let i = 0; i < Math.min(take, introBudget + sliderBudget); i++) {
-        sim.step(0.12);
+        sim.step(hStep);
       }
       introBudget = Math.max(0, introBudget - take);
       sliderBudget = Math.max(0, sliderBudget - take);
@@ -529,9 +559,36 @@ function loop(now) {
         lastIntroFit = tNow;
         fitOverview();
       }
+    } else if (sliderSettling) {
+      // 收敛终结: 同步计算精确均衡 (加强向心力挤入紧致吸引子, 再恢复细化),
+      // 然后用 0.6s 补间动画平滑过渡过去 (无瞬跳)
+      sliderSettling = false;
+      tightenBoost = false;
+      for (const n of graph.nodes) n.vel.x = n.vel.y = 0;
+      const pre = graph.nodes.map(n => ({ x: n.pos.x, y: n.pos.y }));
+      sim.p.CENTER_K = centerVal * 4;
+      sim.warm(400, 0.4);
+      sim.p.CENTER_K = centerVal;
+      sim.warm(500, 0.08);
+      sim.warm(400, 0.04);
+      const post = graph.nodes.map(n => ({ x: n.pos.x, y: n.pos.y }));
+      settleTween = { t: 0, dur: 0.6, pre, post };
+    } else if (settleTween) {
+      // 终结补间: 由动画接管位置, 本帧暂停物理
+      settleTween.t += dt;
+      const k = easeOutCubic(Math.min(1, settleTween.t / settleTween.dur));
+      for (let i = 0; i < graph.nodes.length; i++) {
+        const n = graph.nodes[i];
+        n.pos.x = settleTween.pre[i].x + (settleTween.post[i].x - settleTween.pre[i].x) * k;
+        n.pos.y = settleTween.pre[i].y + (settleTween.post[i].y - settleTween.pre[i].y) * k;
+      }
+      if (settleTween.t >= settleTween.dur) {
+        settleTween = null;
+        for (const n of graph.nodes) n.vel.x = n.vel.y = 0;
+      }
     } else {
-      // 稳定后低强度持续积分, 保持轻微活性
-      for (let i = 0; i < 2; i++) sim.step(dt / 2);
+      // 稳定后持续积分, 保持轻微活性并完成余下收敛 (弱收缩力需要持续驱动)
+      for (let i = 0; i < 2; i++) sim.step(dt);
     }
     // 入场: 按年份依次浮现
     for (const n of graph.nodes) {
@@ -606,6 +663,7 @@ window.__app = {
       panelOpen: document.getElementById('panel').classList.contains('open'),
       hover: hoverNode ? hoverNode.id : null,
       hoverSetSize: hoverFocusSet ? hoverFocusSet.size : 0,
+      budget: { intro: introBudget, slider: sliderBudget, settling: sliderSettling },
       dimSample: hoverFocusSet
         ? graph.nodes.filter(n => !hoverFocusSet.has(n.id)).slice(0, 4).map(n => +n.drawDim.toFixed(2))
         : [],
