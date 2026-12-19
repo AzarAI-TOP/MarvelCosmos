@@ -97,8 +97,8 @@ export function buildGraph2d(data) {
   // ---- 电影 (圆角矩形 + 片名) ----
   MOVIES.forEach((m) => {
     const probe = document.createElement("canvas").getContext("2d");
-    probe.font = `500 12px ${FONT_FAMILY}`;
-    const w0 = Math.max(56, Math.ceil(probe.measureText(m.cn).width) + BOX_PAD_X * 2);
+    probe.font = `500 13px ${FONT_FAMILY}`;
+    const w0 = Math.max(58, Math.ceil(probe.measureText(m.cn).width) + BOX_PAD_X * 2);
     nodes.push({
       id: m.id, role: "movie", data: m,
       w0, h0: BOX_H,
@@ -155,7 +155,7 @@ export function buildGraph2d(data) {
     ctx.fill();
     ctx.stroke();
 
-    const fs = Math.max(10, Math.round(12 * sf));
+    const fs = Math.max(11, Math.round(13 * sf));
     const fk = fs + ":" + Math.round(w);
     let font = _fontCache.get(fk);
     if (!font) {
@@ -194,14 +194,14 @@ export function buildGraph2d(data) {
 
     if (focusedKind === "char") {
       const r = nodeR(focused);
-      // 光晕
-      const g = ctx.createRadialGradient(x, y, r * 0.4, x, y, r * 2.4);
-      g.addColorStop(0, "rgba(122,162,247,0.6)");
-      g.addColorStop(0.45, "rgba(122,162,247,0.28)");
+      // 光晕 (外扩更远)
+      const g = ctx.createRadialGradient(x, y, r * 0.4, x, y, r * 2.9);
+      g.addColorStop(0, "rgba(122,162,247,0.62)");
+      g.addColorStop(0.4, "rgba(122,162,247,0.3)");
       g.addColorStop(1, "rgba(122,162,247,0)");
       ctx.fillStyle = g;
       ctx.beginPath();
-      ctx.arc(x, y, r * 2.4, 0, Math.PI * 2);
+      ctx.arc(x, y, r * 2.9, 0, Math.PI * 2);
       ctx.fill();
       // 光环
       ctx.strokeStyle = `rgba(122,162,247,${0.7 + pulse * 0.3})`;
@@ -212,16 +212,17 @@ export function buildGraph2d(data) {
     } else {
       const sf = (focused.sizeFactor || 1) * focused.scaleCur;
       const w = focused.w0 * sf, h = focused.h0 * sf;
-      const g = ctx.createRadialGradient(x, y, 4, x, y, Math.max(w, h) * 1.1);
-      g.addColorStop(0, "rgba(192,202,245,0.4)");
+      const g = ctx.createRadialGradient(x, y, 4, x, y, Math.max(w, h) * 1.35);
+      g.addColorStop(0, "rgba(192,202,245,0.5)");
+      g.addColorStop(0.5, "rgba(192,202,245,0.22)");
       g.addColorStop(1, "rgba(192,202,245,0)");
       ctx.fillStyle = g;
       ctx.beginPath();
-      ctx.arc(x, y, Math.max(w, h) * 1.1, 0, Math.PI * 2);
+      ctx.arc(x, y, Math.max(w, h) * 1.35, 0, Math.PI * 2);
       ctx.fill();
       // 呼吸边框
       ctx.strokeStyle = focused.seriesColor;
-      ctx.lineWidth = 2 + pulse * 1.2;
+      ctx.lineWidth = 2.6 + pulse * 1.6;
       ctx.beginPath();
       ctx.roundRect(x - w / 2 - 3 - pulse * 2, y - h / 2 - 3 - pulse * 2,
         w + 6 + pulse * 4, h + 6 + pulse * 4, BOX_R + 3);
