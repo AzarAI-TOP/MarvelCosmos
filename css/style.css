@@ -211,11 +211,22 @@ input[type="range"]::-moz-range-thumb {
 
 .p-movie-hero {
   display: flex; flex-direction: column; justify-content: flex-end;
-  padding: 22px;
+  padding: 22px; overflow: hidden;
   background:
     linear-gradient(180deg, transparent 30%, rgba(26, 27, 38, 0.9) 100%),
     radial-gradient(120% 130% at 15% 0%, color-mix(in srgb, var(--sc) 50%, transparent), rgba(22, 22, 30, 0.55));
 }
+/* B 站视频封面铺底 + 底部渐变保证标题可读 */
+.p-cover {
+  position: absolute; inset: 0; z-index: 0;
+  width: 100%; height: 100%;
+  object-fit: cover;
+}
+.p-movie-hero::after {
+  content: ""; position: absolute; inset: 0; z-index: 0;
+  background: linear-gradient(180deg, rgba(26, 27, 38, 0.12) 35%, rgba(26, 27, 38, 0.93) 100%);
+}
+.p-movie-title, .p-movie-en { position: relative; z-index: 1; }
 .p-movie-title { font-size: 27px; font-weight: 800; letter-spacing: 0.02em; }
 .p-movie-en { font-size: 12.5px; color: var(--muted); margin-top: 5px; letter-spacing: 0.08em; text-transform: uppercase; }
 

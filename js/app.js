@@ -30,15 +30,37 @@ const sim = new Sim(graph.nodes);
 sim.reset();
 sim.warm(700, 0.12);
 
-// 出入度定标: 连接数越多节点越大 (对数缩放 0.82~1.32x)
+// 出入度定标: 节点大小与连接数正相关 (对数缩放, 幅度加大 0.75~1.75x)
 for (const n of graph.nodes) {
   const deg = n.role === "char" ? moviesOfChar(n.id).length : movieById[n.id].chars.length;
-  n.sizeFactor = 0.82 + 0.34 * Math.log10(1 + deg);
+  n.sizeFactor = 0.75 + 0.55 * Math.log10(1 + deg);
   // 碰撞半径 (布局用): 角色圆盘半径 / 电影盒外接圆
   n.radius = n.role === "char"
     ? n.baseR * n.sizeFactor
     : Math.max(n.w0, n.h0) / 2 * n.sizeFactor;
 }
+
+// ---------- 入场动画: 按电影上映年份逐个浮现 (~8s 走完) ----------
+const bootT = performance.now() / 1000;
+const YEAR_MIN = 2008, YEAR_MAX = 2024, INTRO_S = 8;
+for (const n of graph.nodes) {
+  const year = n.role === "movie"
+    ? n.data.year
+    : Math.min(...moviesOfChar(n.id).map(m => m.year));
+  n.appearAt = ((year - YEAR_MIN) / (YEAR_MAX - YEAR_MIN)) * INTRO_S;
+  n.opacity = 0;
+  n.opacityTarget = 0;
+  n.hoverDim = 1;
+  n.drawDim = 0;
+  n.scaleCur = 0.01;  // 出现时弹出
+}
+
+// ---------- 邻接表 (悬停聚焦用) ----------
+const neighborsOf = new Map();
+for (const n of graph.nodes) neighborsOf.set(n.id, new Set());
+for (const [a, b] of seriesEdges()) { neighborsOf.get(a).add(b); neighborsOf.get(b).add(a); }
+for (const [a, b] of charEdges()) { neighborsOf.get(a).add(b); neighborsOf.get(b).add(a); }
+let hoverFocusSet = null; // 悬停时 = {节点 + 邻接}, 其余暗沉
 
 // 弹簧静止长度按两端节点实际尺寸自适应 (长片名盒子需要更大间距)
 const boxHalfW = (n) => n.role === "movie" ? n.w0 * n.sizeFactor / 2 : 0;
@@ -177,9 +199,20 @@ function shiftForPanel(s) {
 }
 
 function fitCharacter() {
-  const r = STAR_RADIUS + 60;
+  // 星状环 + 电影卡片实际包围盒
+  const ms = moviesOfChar(focusId);
+  const ext = { w: 0, h: 0 };
+  let x0 = -70, y0 = -90, x1 = 70, y1 = 90; // 中心角色盘 + 标签
+  for (const mv of ms) {
+    const n = graph.byId.get(mv.id);
+    graph.extent(n, ext);
+    x0 = Math.min(x0, n.target.x - ext.w / 2);
+    y0 = Math.min(y0, n.target.y - ext.h / 2);
+    x1 = Math.max(x1, n.target.x + ext.w / 2);
+    y1 = Math.max(y1, n.target.y + ext.h / 2);
+  }
   const availW = view.w - panelW();
-  view.fitBounds(-r, -r - 30, r, r + 30, 26, 0.9, availW);
+  view.fitBounds(x0, y0, x1, y1, 30, 0.9, availW);
   view._tx += shiftForPanel(view._ts);
 }
 
@@ -199,7 +232,9 @@ function fitChain() {
 }
 
 function fitOverview() {
-  const b = bboxOf(graph.nodes.filter(n => n.opacityTarget > 0));
+  let vis = graph.nodes.filter(n => n.opacityTarget > 0);
+  if (!vis.length) vis = graph.nodes; // 入场动画期间全部未浮现 -> 用全量位置取景
+  const b = bboxOf(vis);
   view.fitBounds(b.x0, b.y0, b.x1, b.y1, 40);
 }
 
@@ -269,6 +304,7 @@ function tooltipFor(n) {
 }
 
 canvas.addEventListener('pointerdown', (e) => {
+  if (!Number.isFinite(e.clientX) || !Number.isFinite(e.clientY)) return;
   downMoved = 0;
   downX = e.clientX; downY = e.clientY;
   const w = eventWorld(e);
@@ -286,6 +322,7 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 
 canvas.addEventListener('pointermove', (e) => {
+  if (!Number.isFinite(e.clientX) || !Number.isFinite(e.clientY)) return;
   const rect = canvas.getBoundingClientRect();
   if (dragNode) {
     const w = view.toWorld(e.clientX - rect.left, e.clientY - rect.top);
@@ -319,13 +356,19 @@ canvas.addEventListener('pointermove', (e) => {
     tooltip.textContent = tooltipFor(hoverNode);
     tooltip.style.left = `${e.clientX}px`;
     tooltip.style.top = `${e.clientY - 16}px`;
+    // 总览悬停: 无关节点与连线暗沉 (Obsidian 式聚焦)
+    if (mode === 'overview') {
+      hoverFocusSet = new Set([hoverNode.id, ...neighborsOf.get(hoverNode.id)]);
+    }
   } else {
     canvas.style.cursor = 'grab';
     tooltip.hidden = true;
+    hoverFocusSet = null;
   }
 });
 
 canvas.addEventListener('pointerup', (e) => {
+  if (!Number.isFinite(e.clientX) || !Number.isFinite(e.clientY)) return;
   if (dragNode) {
     if (downMoved > 5) {
       // 真拖拽: 依轨迹给个甩出速度 (px/s)
@@ -365,11 +408,13 @@ canvas.addEventListener('pointerup', (e) => {
 
 canvas.addEventListener('pointerleave', () => {
   hoverNode = null;
+  hoverFocusSet = null;
   tooltip.hidden = true;
 });
 
 canvas.addEventListener('wheel', (e) => {
   e.preventDefault();
+  if (!Number.isFinite(e.clientX) || !Number.isFinite(e.clientY)) return;
   const rect = canvas.getBoundingClientRect();
   const fx = e.clientX - rect.left, fy = e.clientY - rect.top;
   view.zoomAt(fx, fy, Math.exp(-e.deltaY * 0.0012));
@@ -392,19 +437,19 @@ window.addEventListener('resize', () => {
   }, 150);
 });
 
-// ---------- 布局参数滑条 (左下角卡片) ----------
+// ---------- 布局参数滑条 (左下角卡片, 实时生效) ----------
 const sl = (id) => document.getElementById(id);
 const sliders = [
+  { id: "spacing", label: "节点间距", get: () => sim.p.COLLIDE_PAD, set: (v) => { sim.p.COLLIDE_PAD = v; } },
   { id: "repulsion", label: "斥力", get: () => sim.p.REPULSION / 2000, set: (v) => { sim.p.REPULSION = 2000 * v; } },
   { id: "linklen", label: "连线长度", get: () => sim.p.REST_MUL, set: (v) => { sim.p.REST_MUL = v; } },
-  { id: "center", label: "向心力", get: () => sim.p.CENTER_K, set: (v) => { sim.p.CENTER_K = v; } },
   { id: "linkk", label: "连线强度", get: () => sim.p.K_MUL, set: (v) => { sim.p.K_MUL = v; } },
 ];
 const sliderMeta = {
-  repulsion: { min: 0.2, max: 3, step: 0.05, fmt: (v) => v.toFixed(2) },
-  linklen: { min: 0.5, max: 1.6, step: 0.02, fmt: (v) => v.toFixed(2) },
-  center: { min: 0, max: 0.012, step: 0.0002, fmt: (v) => v.toFixed(4) },
-  linkk: { min: 0, max: 2, step: 0.05, fmt: (v) => v.toFixed(2) },
+  spacing: { min: 6, max: 48, step: 1, def: 16, fmt: (v) => v.toFixed(0) },
+  repulsion: { min: 0.1, max: 4, step: 0.05, def: 1, fmt: (v) => v.toFixed(2) },
+  linklen: { min: 0.4, max: 2.2, step: 0.02, def: 1, fmt: (v) => v.toFixed(2) },
+  linkk: { min: 0, max: 2, step: 0.05, def: 1, fmt: (v) => v.toFixed(2) },
 };
 for (const s of sliders) {
   const input = sl(`sl-${s.id}`);
@@ -417,32 +462,29 @@ for (const s of sliders) {
     const v = parseFloat(input.value);
     s.set(v);
     val.textContent = m.fmt(v);
-    // 大幅度改参时给一点随机扰动, 避免布局卡在对称构型
-    if (s.id === 'repulsion') {
-      for (const n of graph.nodes) {
-        n.vel.x += (Math.random() - 0.5) * 4;
-        n.vel.y += (Math.random() - 0.5) * 4;
-      }
+    // 参变后给一点速度扰动, 打破对称构型, 布局立即有可见反应
+    for (const n of graph.nodes) {
+      n.vel.x += (Math.random() - 0.5) * 7;
+      n.vel.y += (Math.random() - 0.5) * 7;
     }
   });
 }
 sl('s-reset').addEventListener('click', () => {
-  // 直接复位参数
-  sim.p.REPULSION = 2000; sim.p.REST_MUL = 1; sim.p.CENTER_K = 0.0035; sim.p.K_MUL = 1;
+  sim.p.COLLIDE_PAD = 16; sim.p.REPULSION = 2000;
+  sim.p.REST_MUL = 1; sim.p.CENTER_K = 0.0035; sim.p.K_MUL = 1;
   for (const s of sliders) {
     const input = sl(`sl-${s.id}`);
     const m = sliderMeta[s.id];
-    const def = { repulsion: 1, linklen: 1, center: 0.0035, linkk: 1 }[s.id];
-    input.value = def;
-    sl(`v-${s.id}`).textContent = m.fmt(def);
+    input.value = m.def;
+    sl(`v-${s.id}`).textContent = m.fmt(m.def);
   }
 });
 
 // ---------- 初始视图 ----------
 setEdgesFor();
 fitOverview();
-// 碰撞分离让布局在启动后继续放松, 2.5s 后重适配一次获得完美取景
-setTimeout(() => { if (mode === 'overview') fitOverview(); }, 2500);
+// 入场动画结束 (~9.5s) 后重适配一次获得完美取景
+setTimeout(() => { if (mode === 'overview') fitOverview(); }, (INTRO_S + 1.5) * 1000);
 updateUI();
 
 // ---------- 主循环 ----------
@@ -466,11 +508,16 @@ function loop(now) {
   if (mode === 'overview') {
     const h = dt / 3;
     for (let i = 0; i < 3; i++) sim.step(h);
+    // 入场: 按年份依次浮现
+    const tNow = now / 1000 - bootT;
+    for (const n of graph.nodes) {
+      if (n.opacityTarget === 0 && tNow >= n.appearAt) n.opacityTarget = 1;
+    }
   } else {
     graph.ease(dt);
   }
 
-  graph.fades(dt);
+  graph.fades(dt, hoverFocusSet);
   view.update(dt);
 
   // 渲染
@@ -533,6 +580,11 @@ window.__app = {
       bbox: Math.round(r * 10) / 10,
       view: { x: Math.round(view.x), y: Math.round(view.y), s: Math.round(view.s * 100) / 100 },
       panelOpen: document.getElementById('panel').classList.contains('open'),
+      hover: hoverNode ? hoverNode.id : null,
+      hoverSetSize: hoverFocusSet ? hoverFocusSet.size : 0,
+      dimSample: hoverFocusSet
+        ? graph.nodes.filter(n => !hoverFocusSet.has(n.id)).slice(0, 4).map(n => +n.drawDim.toFixed(2))
+        : [],
       panelText: (document.querySelector('.p-inner')?.innerText || '').slice(0, 120),
       frames,
       dtSum: Math.round(dtSum * 100) / 100,

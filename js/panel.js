@@ -61,6 +61,7 @@ export function openMovie(m, { onCharClick }) {
   const bili = `https://search.bilibili.com/all?keyword=${encodeURIComponent(m.cn + ' 原声')}`;
   inner.innerHTML = `
     <div class="p-hero p-movie-hero" style="--sc:${s.color}">
+      <img class="p-cover" src="assets/covers/${m.id}.jpg" alt="" draggable="false">
       <div class="p-movie-title">${esc(m.cn)}</div>
       <div class="p-movie-en">${esc(m.en)}</div>
     </div>
@@ -71,6 +72,9 @@ export function openMovie(m, { onCharClick }) {
     <div class="p-sec">主要角色 (${chars.length})</div>
     <div class="p-chips clickable">${chars.map(c => chip(c.cn, `data-nav="char" data-id="${c.id}"`)).join('')}</div>
   `;
+  // 封面加载失败 -> 移除图片, 露出系列色渐变底 (CSP 下用属性监听, 不用内联 onerror)
+  const cover = inner.querySelector('.p-cover');
+  if (cover) cover.onerror = () => cover.remove();
   attachNav(inner, null, onCharClick);
   panel.classList.add('open');
 }

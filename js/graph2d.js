@@ -129,8 +129,8 @@ export function buildGraph2d(data) {
     ctx.lineWidth = width / view.s; // 线宽保持屏幕像素恒定
     for (const [aId, bId, color] of pairs) {
       const a = byId.get(aId), b = byId.get(bId);
-      if (!a || !b || a.opacity <= 0.02 || b.opacity <= 0.02) continue;
-      ctx.globalAlpha = alpha * Math.min(a.opacity, b.opacity);
+      if (!a || !b || a.drawDim <= 0.02 || b.drawDim <= 0.02) continue;
+      ctx.globalAlpha = alpha * Math.min(a.drawDim, b.drawDim);
       ctx.strokeStyle = color;
       ctx.beginPath();
       ctx.moveTo(a.pos.x, a.pos.y);
@@ -140,16 +140,17 @@ export function buildGraph2d(data) {
     ctx.globalAlpha = 1;
   }
 
-  function drawMovie(ctx, n, t, view) {
+  function drawMovie(ctx, n, t, view, hoverNode) {
     const sf = (n.sizeFactor || 1) * n.scaleCur;
     const w = n.w0 * sf, h = n.h0 * sf;
     const x = n.pos.x, y = n.pos.y;
     const isFocused = focused === n;
+    const isHover = hoverNode === n && !isFocused;
 
-    ctx.globalAlpha = n.opacity;
+    ctx.globalAlpha = n.drawDim;
     ctx.fillStyle = "#1f2335";
-    ctx.strokeStyle = isFocused ? "#c0caf5" : n.seriesColor;
-    ctx.lineWidth = (isFocused ? 2.6 : 1.5) / view.s;
+    ctx.strokeStyle = isFocused ? "#c0caf5" : isHover ? "#c0caf5" : n.seriesColor;
+    ctx.lineWidth = (isFocused ? 2.6 : isHover ? 2.2 : 1.5) / view.s;
     ctx.beginPath();
     ctx.roundRect(x - w / 2, y - h / 2, w, h, BOX_R);
     ctx.fill();
@@ -167,13 +168,29 @@ export function buildGraph2d(data) {
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(n.label, x, y + 0.5);
+    // 悬停高亮环
+    if (isHover) {
+      ctx.strokeStyle = "rgba(122,162,247,0.75)";
+      ctx.lineWidth = 1.8 / view.s;
+      ctx.beginPath();
+      ctx.roundRect(x - w / 2 - 3, y - h / 2 - 3, w + 6, h + 6, BOX_R + 2);
+      ctx.stroke();
+    }
     ctx.globalAlpha = 1;
   }
 
   function drawChar(ctx, n, view, hoverNode) {
     const r = nodeR(n);
-    ctx.globalAlpha = n.opacity;
+    const isHover = hoverNode === n && focused !== n;
+    ctx.globalAlpha = n.drawDim;
     ctx.drawImage(n.avatar, n.pos.x - r, n.pos.y - r, r * 2, r * 2);
+    if (isHover) {
+      ctx.strokeStyle = "rgba(122,162,247,0.8)";
+      ctx.lineWidth = 2 / view.s;
+      ctx.beginPath();
+      ctx.arc(n.pos.x, n.pos.y, r + 4, 0, Math.PI * 2);
+      ctx.stroke();
+    }
 
     // 名字标签: 放大/聚焦/悬停时显示, 字号屏幕恒定 (Obsidian 风格)
     const showLabel = focused === n || hoverNode === n || view.s > 0.65;
@@ -188,7 +205,7 @@ export function buildGraph2d(data) {
   }
 
   function drawHighlight(ctx, t) {
-    if (!focused || focused.opacity <= 0.02) return;
+    if (!focused || focused.drawDim <= 0.02) return;
     const pulse = 0.55 + 0.45 * Math.sin(t * 4.2);
     const x = focused.pos.x, y = focused.pos.y;
 
@@ -251,14 +268,22 @@ export function buildGraph2d(data) {
       }
     },
 
-    /** 淡入淡出 */
-    fades(dt) {
+    /** 淡入淡出 + 悬停暗化 + 尺寸缓动; hoverSet = 悬停节点及其邻接集合 */
+    fades(dt, hoverSet) {
       const k = 1 - Math.exp(-6 * dt);
+      const kd = 1 - Math.exp(-9 * dt);
+      const ks = 1 - Math.exp(-5 * dt);
       for (const n of nodes) {
         if (n.opacityTarget !== n.opacity) {
           n.opacity += (n.opacityTarget - n.opacity) * k;
           if (n.opacityTarget === 0 && n.opacity < 0.012) n.opacity = 0;
         }
+        // 悬停: 与悬停节点无关的节点暗沉 (Obsidian 式聚焦)
+        const dimT = hoverSet ? (hoverSet.has(n.id) ? 1 : 0.15) : 1;
+        n.hoverDim += (dimT - n.hoverDim) * kd;
+        n.drawDim = n.opacity * n.hoverDim;
+        // 尺寸缓动: 入场弹出 (scaleCur 0.01 -> 1) + 聚焦放大 (scaleMul)
+        n.scaleCur += (n.scaleMul - n.scaleCur) * ks;
       }
       if (seriesAlpha < 1) seriesAlpha = Math.min(1, seriesAlpha + dt * 2.2);
       if (charAlpha < 1) charAlpha = Math.min(1, charAlpha + dt * 2.2);
@@ -307,7 +332,7 @@ export function buildGraph2d(data) {
       }
       for (const n of nodes) {
         if (n.opacity <= 0.02) continue;
-        if (n.role === "movie") drawMovie(ctx, n, t, view);
+        if (n.role === "movie") drawMovie(ctx, n, t, view, hoverNode);
       }
       drawHighlight(ctx, t);
     },

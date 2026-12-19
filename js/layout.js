@@ -6,13 +6,14 @@
 
 // 基准参数 (滑条默认值对应的实际数值)
 export const BASE_PARAMS = {
-  REPULSION: 2000,    // 库仑斥力常数 (F = k / d²)
-  REPULSION_CAP: 80,  // 单对斥力上限, 防止爆炸
-  CENTER_K: 0.0035,   // 向心引力系数
-  DAMPING: 0.9,       // 每次迭代的速度衰减
-  MAX_SPEED: 12,      // 速度上限 (px/迭代)
-  REST_MUL: 1,        // 弹簧静止长度倍率
-  K_MUL: 1,           // 弹簧强度倍率
+  REPULSION: 2000,     // 库仑斥力常数 (F = k / d²)
+  REPULSION_CAP: 80,   // 单对斥力上限, 防止爆炸
+  CENTER_K: 0.0035,    // 向心引力系数
+  DAMPING: 0.9,        // 每次迭代的速度衰减
+  MAX_SPEED: 12,       // 速度上限 (px/迭代)
+  COLLIDE_PAD: 16,     // 碰撞最小净间距 (px, 节点间距滑条)
+  REST_MUL: 1,         // 弹簧静止长度倍率
+  K_MUL: 1,            // 弹簧强度倍率
 };
 
 export class Sim {
@@ -89,7 +90,7 @@ export class Sim {
 
     // 碰撞分离 (直接位移, d3-collide 风格): 枢纽节点的弹簧网拉力远超
     // 单对斥力, 必须每步直接把重叠对推开才能保证净间距
-    const COLLIDE_PAD = 16;
+    const pad = p.COLLIDE_PAD;
     for (let i = 0; i < n; i++) {
       const a = ns[i];
       for (let j = i + 1; j < n; j++) {
@@ -97,7 +98,7 @@ export class Sim {
         let dx = a.pos.x - b.pos.x;
         let dy = a.pos.y - b.pos.y;
         let d = Math.sqrt(dx * dx + dy * dy);
-        const minD = (a.radius || 0) + (b.radius || 0) + COLLIDE_PAD;
+        const minD = (a.radius || 0) + (b.radius || 0) + pad;
         if (d >= minD || d < 1e-6) continue;
         const push = (minD - d) / 2;
         const ux = dx / d, uy = dy / d;

@@ -15,7 +15,7 @@ function textW(s) {
   for (const ch of s) w += ch.charCodeAt(0) > 0x2e80 ? 11 : 6;
   return w;
 }
-const sfOf = (deg) => 0.82 + 0.34 * Math.log10(1 + deg);
+const sfOf = (deg) => 0.75 + 0.55 * Math.log10(1 + deg);
 const mBoxHalf = (i) => Math.max(50, textW(MOVIES[i].cn) + 24) / 2 * sfOf(MOVIES[i].chars.length);
 const cR = (i) => 15 * sfOf(charDeg.get(CHARACTERS[i].id) || 1);
 function radiusOf(i) {

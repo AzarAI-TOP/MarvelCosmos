@@ -58,6 +58,7 @@ export class View {
 
   /** 以屏幕上某点为锚缩放 (滚轮) */
   zoomAt(sx, sy, factor) {
+    if (!Number.isFinite(sx) || !Number.isFinite(sy) || !Number.isFinite(factor)) return;
     const wpt = this.toWorld(sx, sy);
     this.s = this._ts = this.clampS(this.s * factor);
     this.tween = null;
@@ -67,6 +68,7 @@ export class View {
 
   /** 按屏幕像素平移 (拖拽) */
   panBy(dx, dy) {
+    if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
     this.x -= dx / this.s;
     this.y -= dy / this.s;
     this._tx = this.x; this._ty = this.y;
