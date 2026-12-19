@@ -1,7 +1,7 @@
 # MarvelCosmos 项目交接文档（Agent-Coder）
 
-> 本文件由 default profile 编写，2026-12-19 交接。接手后请先读本文件与技能
-> `threejs-electron-apps`（已同步到本 profile 的 skills），再动代码。
+> 本文件由 default profile 编写、2026-12-19 交接；同日 review 后同步更新。
+> 再动代码前请先读本文件与技能 `threejs-electron-apps`（已同步到本 profile 的 skills）。
 
 ## 一、项目是什么
 
@@ -26,8 +26,9 @@ npx electron .          # 桌面运行
 python -m http.server 8787   # 浏览器调试 (http://localhost:8787/index.html)
 ```
 
-- 重启约定：**先 `taskkill //F //IM electron.exe`（git-bash 双斜杠）再启动**，
-  用户明确要求"关旧的、开新的"由 Agent 自己完成。
+- 重启约定：**先 `taskkill /F /IM electron.exe`（单斜杠）再启动**，用户明确要求
+  "关旧的、开新的"由 Agent 自己完成。（本机 git-bash 的 MSYS 路径转换是关闭的，
+  `//F` 会原样传给 taskkill 报"无效参数"；`kill`/`taskkill` 都按 Windows 单斜杠写）
 - Electron 在本机安装如失败：`ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`。
 - 启动日志里的 starship.exe PermissionDenied 警告与本项目无关，忽略。
 
@@ -39,11 +40,12 @@ python -m http.server 8787   # 浏览器调试 (http://localhost:8787/index.html
 | `index.html` | CSP（`default-src 'self'`）、HUD、左下角滑条卡片、hint |
 | `js/data.js` | 33 电影 / 14 系列 / 43 角色静态数据 |
 | `js/graph2d.js` | 2D 节点构建/渲染：角色=圆形头像盘、电影=圆角矩形卡片内嵌片名 |
-| `js/layout.js` | 力导向 `Sim`：mulberry32 种子随机、`reseed/seed`、`reset(spread)`、`warm(steps,h)`、可重入 `collide()`（含 `COLLIDE_PUSH_CAP`） |
+| `js/layout.js` | 力导向 `Sim`：mulberry32 种子随机、`reseed(seed)`、`reset(spread)`、`warm(steps,h)`、可重入 `collide()`（含 `COLLIDE_PUSH_CAP`） |
 | `js/view.js` | 2D 视图变换（用 `window.innerWidth/innerHeight`，显式设 canvas 尺寸） |
 | `js/panel.js` | 右侧详情面板（电影用 B 站封面 + 系列色渐变兜底） |
 | `js/app.js` | 编排核心：模式状态机、确定性求解管道、滑条、拖拽、入场动画、hover 暗化 |
 | `css/style.css` | Tokyo Night 暗色样式 |
+| `tools/fetch_images.py` | 角色头像离线抓取（Wikipedia REST API，单图 320px；43 人中 41 人有图） |
 | `tools/fetch_covers.py` | B 站封面离线抓取（WBI 签名，33/33 已抓完，一般不用再跑） |
 | `tools/tune_layout.js` | 2D 布局离线调参 |
 | `assets/chars/` `assets/covers/` | 本地图片（+manifest.json），零网络 |
@@ -54,7 +56,7 @@ python -m http.server 8787   # 浏览器调试 (http://localhost:8787/index.html
 - **基准布局 baseLayout**：入场物理与求解器同种子同初值（`sim` 与 `layoutSim`
   都是 seed 42 + `reset(6)`）→ 入场 700 步 = 求解暖机阶段；入场结束后求解器从
   入场终态 (pos+vel) 继续 300 步 @0.08 + 碰撞清扫（<0.1px，上限 40 遍）得到
-  `baseLayout` = 默认参数布局（与旧版"从 reset(6) 全场重解"的默认布局逐像素相同）。
+  `baseLayout` = 默认参数布局（= 种子 42 全场求解的终态）。
 - **参数变化 = 从 baseLayout 松弛**：复制 baseLayout 位置（速度清零）、套用当前
   参数 → `layoutSim.warm(300, 0.08)`（分块 75 步/帧）+ 碰撞清扫。`reseed(42)` 保证
   同参数 → 同一布局；默认参数直接发布 `baseLayout`（无需求解）。目标随参数连续变化
@@ -122,7 +124,8 @@ python -m http.server 8787   # 浏览器调试 (http://localhost:8787/index.html
 - 滑条收敛验证：跳变/拖动后 `stats().budget.target` 应在 ~1-3.5s 内变回 false
   （停滞收尾兜底 0.6s）；单项跳变实测 1.4-2.7s、极端累积序列 ≤6s。往返可逆性只在
   无死锁路径上精确（≤0.2px），死锁路径停在 ~50px 内的合法布局。
-- 三模式回归：character=10 节点 / chain=4 / overview=76，`__errs` 为空；undo 返回后
+- 三模式回归：overview=76 节点；character=聚焦角色+其出演电影（如 tony=10）；
+  chain=该系列电影（如复仇者联盟=4）；`__errs` 为空；undo 返回 overview 后
   `visibleNodes=76`、位置与进入前一致（快照复位，实测 maxPosDelta 0）、minClear ≥ pad−1。
 - 浏览器 QA 陷阱：harness 会缓存 JS（先 `Network.setCacheDisabled` 再 reload）、
   窗口尺寸每次调用会重置（**用世界坐标验证拖拽，别用屏幕投影**）、
@@ -138,6 +141,6 @@ python -m http.server 8787   # 浏览器调试 (http://localhost:8787/index.html
 
 ## 七、用户偏好（重要）
 
-- 交互参数改动必须**立即可见、双向可逆**，反感"拉大后拉回无效"。
+- 交互参数改动必须**立即可见、滑回即回**（反感"拉大后拉回无效"；不要求像素级一致）。
 - 每轮改动后**重启应用让他实际试用**（"让我试用一下"），以 Obsidian 交互体验为参照。
 - 以中文交流；交付前必须实际运行验证，报告三段式：改了什么、验证了什么、还差什么。

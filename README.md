@@ -35,7 +35,7 @@ npm run browser      # 即 python -m http.server 8787
 
 ## 技术栈与优化
 
-- **纯原生 JS (ES Modules)，零运行时依赖**——渲染层为 Canvas 2D，不再使用 three.js；Electron 仅作壳
+- **纯原生 JS (ES Modules)，零运行时依赖**——渲染层为 Canvas 2D；Electron 仅作壳
 - 力导向布局、视口相机（平移/缩放/缓动）、拾取全部手写
 - 渲染优化：头像盘一次性预渲染为离屏 canvas（每帧仅 drawImage）、片名宽度缓存在节点上、线宽字号屏幕恒定、像素比封顶 2、淡出完成的节点跳过绘制
 - 布局优化：弹簧静止长度按两端节点实际尺寸自适应（长片名卡片不重叠）；半径感知碰撞分离（d3-collide 思路）保证任意两节点净间距，枢纽节点（复联 3/4 等 25+ 连接）也不会被弹簧网压塌
@@ -67,7 +67,7 @@ marvel-cosmos/
 ## 数据与图片版权
 
 - 电影/角色资料为公开常识整理，仅供个人学习娱乐，与漫威/迪士尼无关联
-- 角色照片抓取自 Wikipedia (Wikimedia Commons)，各图来源见 `assets/chars/manifest.json`，版权归原作者所有
+- 角色照片抓取自 Wikipedia (Wikimedia Commons)，版权归原作者所有（抓取脚本 `tools/fetch_images.py`，已有图片来源记录在 `assets/chars/manifest.json`，未记录的是复用缓存文件）
 - 哔哩哔哩按钮跳转到 B 站搜索页（“原声”关键词），影片版权归发行方所有
 
 ## Roadmap

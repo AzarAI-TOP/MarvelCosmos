@@ -693,7 +693,7 @@ for (const s of sliders) {
     const v = parseFloat(input.value);
     s.set(v);
     val.textContent = m.fmt(v);
-    // 请求确定性重解: 布局 = f(参数), 来回拖动时间对称可逆
+    // 请求确定性重解: 布局 = f(参数), 同参数同布局
     solveQueued = true;
   });
 }
