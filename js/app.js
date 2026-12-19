@@ -153,6 +153,11 @@ function updateUI() {
 }
 
 // ---------- 视图适配 ----------
+function panelW() {
+  const p = document.getElementById('panel');
+  return p.classList.contains('open') ? p.clientWidth : 0;
+}
+
 function bboxOf(nodes) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   const ext = { w: 0, h: 0 };
@@ -166,9 +171,16 @@ function bboxOf(nodes) {
   return { x0, y0, x1, y1 };
 }
 
+/** 详情面板打开时, 把聚焦内容的中心移到面板左侧可见区 */
+function shiftForPanel(s) {
+  return panelW() / (2 * s);
+}
+
 function fitCharacter() {
   const r = STAR_RADIUS + 60;
-  view.fitBounds(-r, -r - 30, r, r + 30, 26);
+  const availW = view.w - panelW();
+  view.fitBounds(-r, -r - 30, r, r + 30, 26, 0.9, availW);
+  view._tx += shiftForPanel(view._ts);
 }
 
 function fitChain() {
@@ -181,7 +193,9 @@ function fitChain() {
     x0 = Math.min(x0, n.target.x - ext.w / 2);
     x1 = Math.max(x1, n.target.x + ext.w / 2);
   }
-  view.fitBounds(x0, -ext.h - 30, x1, ext.h + 30, 40);
+  const availW = view.w - panelW();
+  view.fitBounds(x0, -ext.h - 30, x1, ext.h + 30, 40, 0.9, availW);
+  view._tx += shiftForPanel(view._ts);
 }
 
 function fitOverview() {
@@ -197,8 +211,8 @@ function enterCharacter(id, fromUndo = false) {
   computeTargets();
   setEdgesFor();
   graph.highlight(graph.byId.get(id), 'char');
-  fitCharacter();
   openCharacter(charById[id], { onMovieClick: enterChain });
+  fitCharacter();  // 面板已打开, 取景偏移到可见区
   updateUI();
 }
 
@@ -209,8 +223,8 @@ function enterChain(id, fromUndo = false) {
   computeTargets();
   setEdgesFor();
   graph.highlight(graph.byId.get(id), 'movie');
-  fitChain();
   openMovie(movieById[id], { onCharClick: enterCharacter });
+  fitChain();  // 面板已打开, 取景偏移到可见区
   updateUI();
 }
 

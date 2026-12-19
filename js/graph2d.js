@@ -6,9 +6,9 @@
 
 const RING_COLORS = ["#7aa2f7", "#bb9af7", "#7dcfff", "#73daca", "#9ece6a", "#e0af68", "#ff9e64", "#f7768e"];
 const CHAR_R = 15;          // 角色头像盘基准半径 (px, scale=1)
-const BOX_H = 28;           // 电影盒基准高度
+const BOX_H = 30;           // 电影盒基准高度
 const BOX_R = 8;            // 圆角
-const BOX_PAD_X = 12;       // 盒内文字左右留白
+const BOX_PAD_X = 14;       // 盒内文字左右留白
 const FONT_FAMILY = '"Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif';
 
 const _fontCache = new Map();
@@ -97,8 +97,8 @@ export function buildGraph2d(data) {
   // ---- 电影 (圆角矩形 + 片名) ----
   MOVIES.forEach((m) => {
     const probe = document.createElement("canvas").getContext("2d");
-    probe.font = `500 11px ${FONT_FAMILY}`;
-    const w0 = Math.max(50, Math.ceil(probe.measureText(m.cn).width) + BOX_PAD_X * 2);
+    probe.font = `500 12px ${FONT_FAMILY}`;
+    const w0 = Math.max(56, Math.ceil(probe.measureText(m.cn).width) + BOX_PAD_X * 2);
     nodes.push({
       id: m.id, role: "movie", data: m,
       w0, h0: BOX_H,
@@ -155,7 +155,7 @@ export function buildGraph2d(data) {
     ctx.fill();
     ctx.stroke();
 
-    const fs = Math.max(9, Math.round(11 * sf));
+    const fs = Math.max(10, Math.round(12 * sf));
     const fk = fs + ":" + Math.round(w);
     let font = _fontCache.get(fk);
     if (!font) {
@@ -195,24 +195,25 @@ export function buildGraph2d(data) {
     if (focusedKind === "char") {
       const r = nodeR(focused);
       // 光晕
-      const g = ctx.createRadialGradient(x, y, r * 0.5, x, y, r * 2.6);
-      g.addColorStop(0, "rgba(122,162,247,0.34)");
+      const g = ctx.createRadialGradient(x, y, r * 0.4, x, y, r * 2.4);
+      g.addColorStop(0, "rgba(122,162,247,0.6)");
+      g.addColorStop(0.45, "rgba(122,162,247,0.28)");
       g.addColorStop(1, "rgba(122,162,247,0)");
       ctx.fillStyle = g;
       ctx.beginPath();
-      ctx.arc(x, y, r * 2.6, 0, Math.PI * 2);
+      ctx.arc(x, y, r * 2.4, 0, Math.PI * 2);
       ctx.fill();
       // 光环
-      ctx.strokeStyle = `rgba(122,162,247,${0.5 + pulse * 0.5})`;
-      ctx.lineWidth = 2.6;
+      ctx.strokeStyle = `rgba(122,162,247,${0.7 + pulse * 0.3})`;
+      ctx.lineWidth = 3.2;
       ctx.beginPath();
-      ctx.arc(x, y, r + 5 + pulse * 2, 0, Math.PI * 2);
+      ctx.arc(x, y, r + 5 + pulse * 2.5, 0, Math.PI * 2);
       ctx.stroke();
     } else {
       const sf = (focused.sizeFactor || 1) * focused.scaleCur;
       const w = focused.w0 * sf, h = focused.h0 * sf;
       const g = ctx.createRadialGradient(x, y, 4, x, y, Math.max(w, h) * 1.1);
-      g.addColorStop(0, "rgba(192,202,245,0.28)");
+      g.addColorStop(0, "rgba(192,202,245,0.4)");
       g.addColorStop(1, "rgba(192,202,245,0)");
       ctx.fillStyle = g;
       ctx.beginPath();
