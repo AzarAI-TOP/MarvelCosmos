@@ -33,7 +33,8 @@ sim.reset(6);
 let introBudget = 700;
 let solveQueued = false; // 滑条改动 -> 请求确定性重解
 let lastSolveT = -1e9;   // 重解节流 (拖动期间 ~90ms 一次)
-let layoutTween = null;  // {t, dur, pre[], post[]} 布局补间动画
+let layoutTarget = null; // [{x,y}] 布局目标 (指数平滑追踪, 速度连续)
+let dragRelax = 0;       // 拖拽释放后的物理松弛预算 (活物理响应邻居)
 let introCanonicalized = false;
 
 // 确定性布局求解器 (固定种子 42): 同一参数 -> 同一布局,
@@ -125,8 +126,7 @@ function solveLayout() {
     if (worst < 0.1) break;
   }
   const post = layoutNodes.map(n => ({ x: n.pos.x, y: n.pos.y }));
-  const pre = graph.nodes.map(n => ({ x: n.pos.x, y: n.pos.y }));
-  layoutTween = { t: 0, dur: 0.45, pre, post };
+  layoutTarget = post; // 指数平滑追踪: 连续拖动时速度连续, 无补间重启顿挫
 }
 
 const view = new View(canvas);
@@ -369,6 +369,7 @@ canvas.addEventListener('pointerdown', (e) => {
     dragOffX = w.x - n.pos.x;
     dragOffY = w.y - n.pos.y;
     n.pinned = true;
+    layoutTarget = null; // 拖拽接管: 取消进行中的平滑追踪
     fling = [{ t: performance.now(), wx: w.x, wy: w.y }];
   } else {
     dragNode = null;
@@ -447,6 +448,7 @@ canvas.addEventListener('pointerup', (e) => {
       dragNode.pinned = false;
       dragNode = null;
       fling = [];
+      dragRelax = 140; // 释放后物理松弛: 邻居回弹到位 (~0.6s)
       return;
     }
     // 未拖动: 视为点击, 走下方聚焦逻辑
@@ -545,10 +547,6 @@ sl('s-reset').addEventListener('click', () => {
 });
 
 // ---------- 初始视图 ----------
-function easeOutCubic(k) {
-  return 1 - Math.pow(1 - k, 3);
-}
-
 setEdgesFor();
 fitOverview();
 // 入场动画结束 (~9.5s) 后重适配一次获得完美取景
@@ -589,24 +587,29 @@ function loop(now) {
         solveQueued = true; // 入场结束后规范化为确定性布局
       }
     } else if (solveQueued) {
-      // 确定性重解 (节流 ~90ms): 布局 = f(参数), 补间动画平滑过渡
+      // 确定性重解 (节流 ~90ms): 布局 = f(参数), 指数平滑过渡
       if (performance.now() - lastSolveT > 90) {
         solveQueued = false;
         solveLayout();
       }
-    } else if (layoutTween) {
-      // 布局补间: 由动画接管位置, 本帧暂停物理
-      layoutTween.t += dt;
-      const k = easeOutCubic(Math.min(1, layoutTween.t / layoutTween.dur));
+    } else if (layoutTarget) {
+      // 指数平滑追踪求解目标: 时间常数 ~0.11s, 速度连续不顿挫,
+      // 连续拖动滑条时目标不断更新, 图形平稳流动
+      const k = 1 - Math.exp(-9 * dt);
+      let maxD = 0;
       for (let i = 0; i < graph.nodes.length; i++) {
         const n = graph.nodes[i];
-        n.pos.x = layoutTween.pre[i].x + (layoutTween.post[i].x - layoutTween.pre[i].x) * k;
-        n.pos.y = layoutTween.pre[i].y + (layoutTween.post[i].y - layoutTween.pre[i].y) * k;
+        const dx = layoutTarget[i].x - n.pos.x;
+        const dy = layoutTarget[i].y - n.pos.y;
+        n.pos.x += dx * k;
+        n.pos.y += dy * k;
+        maxD = Math.max(maxD, Math.hypot(dx, dy));
       }
-      if (layoutTween.t >= layoutTween.dur) {
-        layoutTween = null;
-        for (const n of graph.nodes) n.vel.x = n.vel.y = 0;
-      }
+      if (maxD < 0.5) layoutTarget = null;
+    } else if (dragNode || dragRelax > 0) {
+      // 拖拽活物理: 被拖节点被固定, 邻居被碰撞推开并沿弹簧传播 (实时响应)
+      for (let i = 0; i < 4; i++) sim.step(0.12);
+      if (!dragNode) dragRelax = Math.max(0, dragRelax - 4);
     }
     // 入场: 按年份依次浮现
     for (const n of graph.nodes) {
@@ -693,7 +696,7 @@ window.__app = {
       panelOpen: document.getElementById('panel').classList.contains('open'),
       hover: hoverNode ? hoverNode.id : null,
       hoverSetSize: hoverFocusSet ? hoverFocusSet.size : 0,
-      budget: { intro: introBudget, solve: solveQueued, tween: !!layoutTween },
+      budget: { intro: introBudget, solve: solveQueued, target: !!layoutTarget, drag: !!dragNode, relax: dragRelax },
       dimSample: hoverFocusSet
         ? graph.nodes.filter(n => !hoverFocusSet.has(n.id)).slice(0, 4).map(n => +n.drawDim.toFixed(2))
         : [],
