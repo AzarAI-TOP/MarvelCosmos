@@ -96,9 +96,14 @@ function buildSprings(target, resolver) {
 buildSprings(sim, (id) => graph.byId.get(id));
 buildSprings(layoutSim, (id) => layoutById.get(id));
 
-/** 确定性求解: 以当前滑条参数解出规范布局, 启动补间动画 */
-function solveLayout() {
-  lastSolveT = performance.now();
+/** 分块确定性求解: 每帧只跑一小块 (~3-4ms), 不阻塞渲染
+ *  阶段: 4 块 warm(0.12) -> 1 块 relax(0.08) -> 碰撞清扫直至无违反 */
+const SOLVE_WARM_CHUNKS = [175, 175, 175, 175];
+const SOLVE_RELAX_CHUNK = 200;
+const SOLVE_SWEEP_MAX = 20;
+let solveJob = null; // {stage: 'warm'|'relax'|'sweep', idx, sweeps}
+
+function startSolve() {
   layoutSim.p.REPULSION = sim.p.REPULSION;
   layoutSim.p.REPULSION_CAP = sim.p.REPULSION_CAP;
   layoutSim.p.CENTER_K = sim.p.CENTER_K;
@@ -107,11 +112,44 @@ function solveLayout() {
   layoutSim.p.K_MUL = sim.p.K_MUL;
   layoutSim.reseed(42);   // 每次求解重置随机流: 同参数 -> 完全相同的布局
   layoutSim.reset(6);
-  layoutSim.warm(700, 0.12);
-  layoutSim.warm(200, 0.08); // 短放松: 让弹簧适应清扫后的间距
-  // 顺序碰撞遍历有残余重叠: 循环清扫直至无违反 (最多 20 遍, 每遍 ~1ms)
-  for (let i = 0; i < 20; i++) {
-    layoutSim.collide();
+  solveJob = { stage: 'warm', idx: 0, sweeps: 0 };
+}
+
+/** 每帧推进一块求解; 返回 true 表示本轮求解完成并已发布新目标 */
+function solveStep() {
+  const job = solveJob;
+  if (job.stage === 'warm') {
+    layoutSim.warm(SOLVE_WARM_CHUNKS[job.idx], 0.12);
+    job.idx++;
+    if (job.idx >= SOLVE_WARM_CHUNKS.length) job.stage = 'relax';
+  } else if (job.stage === 'relax') {
+    layoutSim.warm(SOLVE_RELAX_CHUNK, 0.08);
+    job.stage = 'sweep';
+  } else {
+    // 每帧最多 4 遍碰撞清扫 + 违规检查 (~5ms)
+    for (let k = 0; k < 4; k++) {
+      layoutSim.collide();
+      job.sweeps++;
+      let worst = 0;
+      for (let a = 0; a < layoutNodes.length; a++) {
+        for (let b = a + 1; b < layoutNodes.length; b++) {
+          const dx = layoutNodes[a].pos.x - layoutNodes[b].pos.x;
+          const dy = layoutNodes[a].pos.y - layoutNodes[b].pos.y;
+          const d = Math.hypot(dx, dy);
+          const viol = (layoutNodes[a].radius || 0) + (layoutNodes[b].radius || 0)
+            + layoutSim.p.COLLIDE_PAD - d;
+          if (viol > worst) worst = viol;
+        }
+      }
+      if (worst < 0.1) break;
+      if (job.sweeps >= SOLVE_SWEEP_MAX) break;
+    }
+    if (job.sweeps >= SOLVE_SWEEP_MAX) {
+      // 已达到清扫上限: 无论残留如何都收尾 (极少发生)
+      finishSolve();
+      return true;
+    }
+    // 每遍后重新检查是否已干净
     let worst = 0;
     for (let a = 0; a < layoutNodes.length; a++) {
       for (let b = a + 1; b < layoutNodes.length; b++) {
@@ -123,10 +161,18 @@ function solveLayout() {
         if (viol > worst) worst = viol;
       }
     }
-    if (worst < 0.1) break;
+    if (worst < 0.1) {
+      finishSolve();
+      return true;
+    }
   }
-  const post = layoutNodes.map(n => ({ x: n.pos.x, y: n.pos.y }));
-  layoutTarget = post; // 指数平滑追踪: 连续拖动时速度连续, 无补间重启顿挫
+  return false;
+}
+
+function finishSolve() {
+  solveJob = null;
+  if (dragNode) return; // 拖拽优先: 不为正在拖拽的会话发布目标
+  layoutTarget = layoutNodes.map(n => ({ x: n.pos.x, y: n.pos.y }));
 }
 
 const view = new View(canvas);
@@ -586,13 +632,16 @@ function loop(now) {
         introCanonicalized = true;
         solveQueued = true; // 入场结束后规范化为确定性布局
       }
-    } else if (solveQueued) {
-      // 确定性重解 (节流 ~90ms): 布局 = f(参数), 指数平滑过渡
-      if (performance.now() - lastSolveT > 90) {
+    } else if (solveQueued || solveJob) {
+      // 确定性重解 (分块, 节流 ~90ms): 每帧推进一小块, 渲染不被阻塞
+      if (solveQueued && !solveJob && performance.now() - lastSolveT > 90) {
         solveQueued = false;
-        solveLayout();
+        lastSolveT = performance.now();
+        startSolve();
       }
-    } else if (layoutTarget) {
+      if (solveJob) solveStep();
+    }
+    if (layoutTarget) {
       // 指数平滑追踪求解目标: 时间常数 ~0.11s, 速度连续不顿挫,
       // 连续拖动滑条时目标不断更新, 图形平稳流动
       const k = 1 - Math.exp(-9 * dt);
@@ -696,7 +745,7 @@ window.__app = {
       panelOpen: document.getElementById('panel').classList.contains('open'),
       hover: hoverNode ? hoverNode.id : null,
       hoverSetSize: hoverFocusSet ? hoverFocusSet.size : 0,
-      budget: { intro: introBudget, solve: solveQueued, target: !!layoutTarget, drag: !!dragNode, relax: dragRelax },
+      budget: { intro: introBudget, solve: solveQueued, job: solveJob ? solveJob.stage : null, target: !!layoutTarget, drag: !!dragNode, relax: dragRelax },
       dimSample: hoverFocusSet
         ? graph.nodes.filter(n => !hoverFocusSet.has(n.id)).slice(0, 4).map(n => +n.drawDim.toFixed(2))
         : [],
