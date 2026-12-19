@@ -7,10 +7,15 @@ import {
   SERIES, MOVIES, CHARACTERS, seriesById, movieById, charById,
   moviesOfSeries, moviesOfChar, seriesEdges, charEdges,
 } from './data.js';
-import { Sim } from './layout.js';
+import { Sim, BASE_PARAMS } from './layout.js';
 import { buildGraph2d } from './graph2d.js';
 import { View } from './view.js';
 import { openCharacter, openMovie, closePanel } from './panel.js';
+
+// 运行时错误收集 (QA 钩子; 先注册以覆盖初始化期错误)
+window.__errs = [];
+window.addEventListener('error', (e) => window.__errs.push(`ERR: ${e.message} @${(e.filename || '').split('/').pop()}:${e.lineno}`));
+window.addEventListener('unhandledrejection', (e) => window.__errs.push(`REJ: ${e.reason}`));
 
 const CHAR_EDGE = "#3b4261";      // 出演连线 (东京夜暗蓝)
 const STAR_EDGE = "#7aa2f7";      // 角色星状连线 (东京夜蓝)
@@ -26,19 +31,31 @@ const tooltip = document.getElementById('tooltip');
 
 // ---------- 图谱与物理 ----------
 const graph = buildGraph2d({ SERIES, MOVIES, CHARACTERS, seriesById });
-const sim = new Sim(graph.nodes);
+const sim = new Sim(graph.nodes, {}, 42);
 // 节点从中心极小区块出发, 由运行时物理逐帧"绽放"成最终布局 (Obsidian 式开场)
 // introBudget: 启动时排队的高强度积分预算 (每帧消耗, 布局在头几秒内成形)
+// 种子/初值与求解器一致: 入场 700 步 = 求解暖机阶段, 规范化只是收尾
 sim.reset(6);
 let introBudget = 700;
 let solveQueued = false; // 滑条改动 -> 请求确定性重解
-let lastSolveT = -1e9;   // 重解节流 (拖动期间 ~90ms 一次)
-let layoutTarget = null; // [{x,y}] 布局目标 (指数平滑追踪, 速度连续)
+let lastSolveT = -1e9;   // 重解节流 (~120ms 一次)
+let layoutTarget = null; // [{x,y}] 布局目标 (临界阻尼弹簧追踪, 速度连续)
 let dragRelax = 0;       // 拖拽释放后的物理松弛预算 (活物理响应邻居)
 let introCanonicalized = false;
+let overviewSnapshot = null; // 离开总览时的节点位置 (返回时还原)
+let baseLayout = null;   // 默认参数下的基准布局 (入场规范化求解产出)
+let glideBest = Infinity, glideBestT = 0; // 滑行进度跟踪 (停滞检测)
 
-// 确定性布局求解器 (固定种子 42): 同一参数 -> 同一布局,
-// 拖回滑条即回到原布局, 时间对称可逆 (Obsidian 式)
+/** 发布新的滑行目标并重置停滞计时 */
+function publishTarget(t) {
+  layoutTarget = t;
+  glideBest = Infinity;
+  glideBestT = performance.now();
+}
+
+// 布局求解器: 默认布局 = 种子 42 全场求解的终态; 参数变化时从基准布局出发做
+// 确定性松弛 -> 布局 = f(参数) 且随参数连续变化 (相邻参数的目标只差几十 px,
+// 弹簧滑行才能平滑落位; 从随机初值全场重解会得到完全不同的折叠, 无法滑行到达)
 const layoutNodes = graph.nodes.map(n => ({
   pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, radius: n.radius,
 }));
@@ -96,27 +113,54 @@ function buildSprings(target, resolver) {
 buildSprings(sim, (id) => graph.byId.get(id));
 buildSprings(layoutSim, (id) => layoutById.get(id));
 
-/** 分块确定性求解: 每帧只跑一小块 (~3-4ms), 不阻塞渲染
- *  阶段: 4 块 warm(0.12) -> 1 块 relax(0.08) -> 碰撞清扫直至无违反 */
-const SOLVE_WARM_CHUNKS = [175, 175, 175, 175];
-const SOLVE_RELAX_CHUNK = 200;
+/** 分块确定性求解: 每帧只跑一小块 (~4ms), 不阻塞渲染
+ *  默认布局: 入场终态 (种子 42 暖机 700 步) + 300 步松弛 + 碰撞清扫
+ *  参数变化: 从 baseLayout 复制后 300 步松弛 + 碰撞清扫 */
+const SOLVE_CHUNK = 75;        // 每帧松弛步数
+const SOLVE_WARM_STEPS = 300;  // 参数松弛总步数
 const SOLVE_SWEEP_MAX = 40;
-let solveJob = null; // {stage: 'warm'|'relax'|'sweep', idx, sweeps}
+let solveJob = null; // {stage: 'warm'|'sweep', remaining, sweeps}
 
-function startSolve() {
-  layoutSim.p.REPULSION = sim.p.REPULSION;
-  layoutSim.p.REPULSION_CAP = sim.p.REPULSION_CAP;
-  layoutSim.p.CENTER_K = sim.p.CENTER_K;
-  layoutSim.p.COLLIDE_PAD = sim.p.COLLIDE_PAD;
-  layoutSim.p.REST_MUL = sim.p.REST_MUL;
-  layoutSim.p.K_MUL = sim.p.K_MUL;
-  layoutSim.reseed(42);   // 每次求解重置随机流: 同参数 -> 完全相同的布局
-  layoutSim.reset(6);
-  solveJob = { stage: 'warm', idx: 0, sweeps: 0 };
+function applySimParams(target) {
+  target.p.REPULSION = sim.p.REPULSION;
+  target.p.REPULSION_CAP = sim.p.REPULSION_CAP;
+  target.p.CENTER_K = sim.p.CENTER_K;
+  target.p.COLLIDE_PAD = sim.p.COLLIDE_PAD;
+  target.p.REST_MUL = sim.p.REST_MUL;
+  target.p.K_MUL = sim.p.K_MUL;
 }
 
-/** 接触阻尼: 对近接触对的相互接近速度清零 (必须在位置积分之前调用,
- *  否则弹簧压力每子步重新注入, 帧间侵入永远压不住) */
+function paramsDefault() {
+  const p = sim.p;
+  return p.REPULSION === BASE_PARAMS.REPULSION && p.CENTER_K === BASE_PARAMS.CENTER_K
+    && p.COLLIDE_PAD === BASE_PARAMS.COLLIDE_PAD && p.REST_MUL === BASE_PARAMS.REST_MUL;
+}
+
+function startSolve() {
+  layoutSim.reseed(42);   // 每次求解重置随机流: 同参数 -> 完全相同的布局
+  if (!baseLayout) {
+    // 入场规范化: 从入场物理的终态 (pos+vel) 继续求解 -> 默认布局
+    layoutSim.p = { ...BASE_PARAMS };
+    graph.nodes.forEach((n, i) => {
+      layoutNodes[i].pos.x = n.pos.x; layoutNodes[i].pos.y = n.pos.y;
+      layoutNodes[i].vel.x = n.vel.x; layoutNodes[i].vel.y = n.vel.y;
+    });
+  } else if (paramsDefault()) {
+    publishTarget(baseLayout); // 默认参数: 直接回到基准布局
+    return;
+  } else {
+    applySimParams(layoutSim);
+    layoutNodes.forEach((ln, i) => {
+      ln.pos.x = baseLayout[i].x; ln.pos.y = baseLayout[i].y;
+      ln.vel.x = ln.vel.y = 0;
+    });
+  }
+  solveJob = { stage: 'warm', remaining: SOLVE_WARM_STEPS, sweeps: 0 };
+}
+
+/** 接触阻尼: 对已侵入接触带的节点对清零相互接近速度 (必须在位置积分之前调用,
+ *  否则弹簧压力每子步重新注入, 帧间侵入压不住)。
+ *  不做提前带: 提前带会把大节点卡在邻居群里, 滑行永远收不了尾 */
 function contactDamp() {
   const ns = graph.nodes, n = ns.length;
   const pad = sim.p.COLLIDE_PAD;
@@ -125,9 +169,10 @@ function contactDamp() {
     for (let j = i + 1; j < n; j++) {
       const b = ns[j];
       const dx = b.pos.x - a.pos.x, dy = b.pos.y - a.pos.y;
-      const d = Math.hypot(dx, dy);
-      const minD = (a.radius || 0) + (b.radius || 0) + pad + 6; // 6px 提前带
-      if (d >= minD || d < 1e-6) continue;
+      const minD = (a.radius || 0) + (b.radius || 0) + pad;
+      const d2 = dx * dx + dy * dy;
+      if (d2 >= minD * minD || d2 < 1e-12) continue; // 平方比较剪枝, 免去大多数开方
+      const d = Math.sqrt(d2);
       const nx = dx / d, ny = dy / d;
       const vn = (b.vel.x - a.vel.x) * nx + (b.vel.y - a.vel.y) * ny;
       if (vn < 0) { // 相互接近: 各退一半, 使相对法向速度归零
@@ -138,53 +183,43 @@ function contactDamp() {
   }
 }
 
+/** 两两净间距的最差违规 (px); 平方比较剪枝, 只对重叠对开方 */
+function worstViolation(nodes, pad) {
+  let worst = 0;
+  for (let i = 0; i < nodes.length; i++) {
+    const a = nodes[i];
+    for (let j = i + 1; j < nodes.length; j++) {
+      const b = nodes[j];
+      const dx = a.pos.x - b.pos.x, dy = a.pos.y - b.pos.y;
+      const minD = (a.radius || 0) + (b.radius || 0) + pad;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < minD * minD) {
+        const viol = minD - Math.sqrt(d2);
+        if (viol > worst) worst = viol;
+      }
+    }
+  }
+  return worst;
+}
+
 /** 每帧推进一块求解; 返回 true 表示本轮求解完成并已发布新目标 */
 function solveStep() {
   const job = solveJob;
   if (job.stage === 'warm') {
-    layoutSim.warm(SOLVE_WARM_CHUNKS[job.idx], 0.12);
-    job.idx++;
-    if (job.idx >= SOLVE_WARM_CHUNKS.length) job.stage = 'relax';
-  } else if (job.stage === 'relax') {
-    layoutSim.warm(SOLVE_RELAX_CHUNK, 0.08);
-    job.stage = 'sweep';
+    const n = Math.min(SOLVE_CHUNK, job.remaining);
+    layoutSim.warm(n, 0.08);
+    job.remaining -= n;
+    if (job.remaining <= 0) job.stage = 'sweep';
   } else {
-    // 每帧最多 4 遍碰撞清扫 + 违规检查 (~5ms)
-    for (let k = 0; k < 4; k++) {
+    // 每帧最多 4 遍碰撞清扫, 直至最差违规 < 0.1px 或达到上限
+    const pad = layoutSim.p.COLLIDE_PAD;
+    let worst = worstViolation(layoutNodes, pad);
+    for (let k = 0; k < 4 && worst >= 0.1 && job.sweeps < SOLVE_SWEEP_MAX; k++) {
       layoutSim.collide();
       job.sweeps++;
-      let worst = 0;
-      for (let a = 0; a < layoutNodes.length; a++) {
-        for (let b = a + 1; b < layoutNodes.length; b++) {
-          const dx = layoutNodes[a].pos.x - layoutNodes[b].pos.x;
-          const dy = layoutNodes[a].pos.y - layoutNodes[b].pos.y;
-          const d = Math.hypot(dx, dy);
-          const viol = (layoutNodes[a].radius || 0) + (layoutNodes[b].radius || 0)
-            + layoutSim.p.COLLIDE_PAD - d;
-          if (viol > worst) worst = viol;
-        }
-      }
-      if (worst < 0.1) break;
-      if (job.sweeps >= SOLVE_SWEEP_MAX) break;
+      worst = worstViolation(layoutNodes, pad);
     }
-    if (job.sweeps >= SOLVE_SWEEP_MAX) {
-      // 已达到清扫上限: 无论残留如何都收尾 (极少发生)
-      finishSolve();
-      return true;
-    }
-    // 每遍后重新检查是否已干净
-    let worst = 0;
-    for (let a = 0; a < layoutNodes.length; a++) {
-      for (let b = a + 1; b < layoutNodes.length; b++) {
-        const dx = layoutNodes[a].pos.x - layoutNodes[b].pos.x;
-        const dy = layoutNodes[a].pos.y - layoutNodes[b].pos.y;
-        const d = Math.hypot(dx, dy);
-        const viol = (layoutNodes[a].radius || 0) + (layoutNodes[b].radius || 0)
-          + layoutSim.p.COLLIDE_PAD - d;
-        if (viol > worst) worst = viol;
-      }
-    }
-    if (worst < 0.1) {
+    if (worst < 0.1 || job.sweeps >= SOLVE_SWEEP_MAX) {
       finishSolve();
       return true;
     }
@@ -194,19 +229,15 @@ function solveStep() {
 
 function finishSolve() {
   solveJob = null;
-  // 求解收尾探针: 记录发布目标时的真实最差违规
-  let wv = 0;
-  for (let i = 0; i < layoutNodes.length; i++) {
-    for (let j = i + 1; j < layoutNodes.length; j++) {
-      const A = layoutNodes[i], B = layoutNodes[j];
-      const d = Math.hypot(A.pos.x - B.pos.x, A.pos.y - B.pos.y);
-      const viol = (A.radius || 0) + (B.radius || 0) + layoutSim.p.COLLIDE_PAD - d;
-      if (viol > wv) wv = viol;
-    }
+  if (!baseLayout) {
+    // 首次求解 (入场规范化) 的终态即基准布局; 入场期间动过滑条则按当前参数再解一次
+    baseLayout = layoutNodes.map(n => ({ x: n.pos.x, y: n.pos.y }));
+    if (!paramsDefault()) solveQueued = true;
   }
-  window.__solveViol = Math.round(wv * 10) / 10;
+  // 求解收尾探针: 记录发布目标时的真实最差违规
+  window.__solveViol = Math.round(worstViolation(layoutNodes, layoutSim.p.COLLIDE_PAD) * 10) / 10;
   if (dragNode) return; // 拖拽优先: 不为正在拖拽的会话发布目标
-  layoutTarget = layoutNodes.map(n => ({ x: n.pos.x, y: n.pos.y }));
+  publishTarget(layoutNodes.map(n => ({ x: n.pos.x, y: n.pos.y })));
 }
 
 const view = new View(canvas);
@@ -367,6 +398,19 @@ function fitChain() {
 }
 
 function fitOverview() {
+  if (layoutTarget) {
+    // 滑行/复原途中: 按目标位置取景 (节点当前位置仍在过渡中)
+    const ext = { w: 0, h: 0 };
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let i = 0; i < graph.nodes.length; i++) {
+      graph.extent(graph.nodes[i], ext);
+      const t = layoutTarget[i];
+      x0 = Math.min(x0, t.x - ext.w / 2); y0 = Math.min(y0, t.y - ext.h / 2);
+      x1 = Math.max(x1, t.x + ext.w / 2); y1 = Math.max(y1, t.y + ext.h / 2);
+    }
+    view.fitBounds(x0, y0, x1, y1, 40);
+    return;
+  }
   let vis = graph.nodes.filter(n => n.opacityTarget > 0);
   if (!vis.length) vis = graph.nodes; // 入场动画期间全部未浮现 -> 用全量位置取景
   const b = bboxOf(vis);
@@ -374,10 +418,20 @@ function fitOverview() {
 }
 
 // ---------- 模式切换 ----------
+/** 离开总览前记录节点位置: 聚焦模式会移动节点, 返回时按原布局平滑还原 */
+function saveOverviewSnapshot() {
+  if (introBudget > 0) return; // 入场绽放未结束: 交给绽放/规范化管道
+  overviewSnapshot = layoutTarget
+    ? layoutTarget.map(p => ({ x: p.x, y: p.y }))
+    : graph.nodes.map(n => ({ x: n.pos.x, y: n.pos.y }));
+}
+
 function enterCharacter(id, fromUndo = false) {
   if (!fromUndo) undoStack.push({ mode, focusId });
+  if (mode === 'overview') saveOverviewSnapshot();
   mode = 'character';
   focusId = id;
+  hoverFocusSet = null;
   computeTargets();
   setEdgesFor();
   graph.highlight(graph.byId.get(id), 'char');
@@ -388,8 +442,10 @@ function enterCharacter(id, fromUndo = false) {
 
 function enterChain(id, fromUndo = false) {
   if (!fromUndo) undoStack.push({ mode, focusId });
+  if (mode === 'overview') saveOverviewSnapshot();
   mode = 'chain';
   focusId = id;
+  hoverFocusSet = null;
   computeTargets();
   setEdgesFor();
   graph.highlight(graph.byId.get(id), 'movie');
@@ -407,12 +463,27 @@ function undoFocus() {
 }
 
 function enterOverview() {
+  const fromFocus = mode !== 'overview';
   undoStack.length = 0;
   mode = 'overview';
   focusId = null;
+  hoverFocusSet = null;
   computeTargets();
   setEdgesFor();
   graph.clearHighlight();
+  if (fromFocus && overviewSnapshot) {
+    // 复原离开前的总览布局: 聚焦模式移动过的节点直接复位 (位移可达数百 px, 弹簧
+    // 滑行会被邻居卡住), opacity 置 0 与其余节点一起淡入, 掩盖世界坐标跳变
+    graph.nodes.forEach((n, i) => {
+      const p = overviewSnapshot[i];
+      if (Math.hypot(p.x - n.pos.x, p.y - n.pos.y) > 0.5) {
+        n.pos.x = p.x; n.pos.y = p.y;
+        n.vel.x = n.vel.y = 0;
+        n.opacity = 0;
+      }
+    });
+    overviewSnapshot = null;
+  }
   fitOverview();
   closePanel();
   updateUI();
@@ -440,7 +511,9 @@ function tooltipFor(n) {
 }
 
 canvas.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return;
   if (!Number.isFinite(e.clientX) || !Number.isFinite(e.clientY)) return;
+  try { canvas.setPointerCapture(e.pointerId); } catch { /* 合成事件无活动指针 */ }
   downMoved = 0;
   downX = e.clientX; downY = e.clientY;
   const w = eventWorld(e);
@@ -499,10 +572,10 @@ canvas.addEventListener('pointermove', (e) => {
     tooltip.textContent = tooltipFor(hoverNode);
     tooltip.style.left = `${e.clientX}px`;
     tooltip.style.top = `${e.clientY - 16}px`;
-    // 总览悬停: 无关节点与连线暗沉 (Obsidian 式聚焦)
-    if (mode === 'overview') {
-      hoverFocusSet = new Set([hoverNode.id, ...neighborsOf.get(hoverNode.id)]);
-    }
+    // 总览悬停: 无关节点与连线暗沉 (Obsidian 式聚焦); 聚焦模式不暗化
+    hoverFocusSet = mode === 'overview'
+      ? new Set([hoverNode.id, ...neighborsOf.get(hoverNode.id)])
+      : null;
   } else {
     canvas.style.cursor = 'grab';
     tooltip.hidden = true;
@@ -554,6 +627,15 @@ canvas.addEventListener('pointerup', (e) => {
   }
 });
 
+canvas.addEventListener('pointercancel', () => {
+  // 系统打断拖拽 (窗口失焦/触摸取消): 释放节点并让它松弛回落
+  if (!dragNode) return;
+  dragNode.pinned = false;
+  dragNode = null;
+  fling = [];
+  dragRelax = 140;
+});
+
 canvas.addEventListener('pointerleave', () => {
   hoverNode = null;
   hoverFocusSet = null;
@@ -594,10 +676,11 @@ const sliders = [
   { id: "center", label: "向心力", get: () => sim.p.CENTER_K, set: (v) => { sim.p.CENTER_K = v; } },
 ];
 const sliderMeta = {
-  spacing: { min: 6, max: 48, step: 1, def: 16, fmt: (v) => v.toFixed(0) },
-  repulsion: { min: 0.1, max: 6, step: 0.05, def: 1, fmt: (v) => v.toFixed(2) },
-  linklen: { min: 0.4, max: 2.2, step: 0.02, def: 1, fmt: (v) => v.toFixed(2) },
-  center: { min: 0.001, max: 0.012, step: 0.0002, def: 0.006, fmt: (v) => v.toFixed(4) },
+  // 默认值取自 BASE_PARAMS (单一来源, 与 sim.p 初始值/Preset 保持一致)
+  spacing: { min: 6, max: 48, step: 1, def: BASE_PARAMS.COLLIDE_PAD, fmt: (v) => v.toFixed(0) },
+  repulsion: { min: 0.1, max: 6, step: 0.05, def: BASE_PARAMS.REPULSION / 60, fmt: (v) => v.toFixed(2) },
+  linklen: { min: 0.4, max: 2.2, step: 0.02, def: BASE_PARAMS.REST_MUL, fmt: (v) => v.toFixed(2) },
+  center: { min: 0.001, max: 0.012, step: 0.0002, def: BASE_PARAMS.CENTER_K, fmt: (v) => v.toFixed(4) },
 };
 for (const s of sliders) {
   const input = sl(`sl-${s.id}`);
@@ -615,8 +698,7 @@ for (const s of sliders) {
   });
 }
 sl('s-reset').addEventListener('click', () => {
-  sim.p.COLLIDE_PAD = 16; sim.p.REPULSION = 60;
-  sim.p.REST_MUL = 1; sim.p.CENTER_K = 0.006; sim.p.K_MUL = 1;
+  Object.assign(sim.p, BASE_PARAMS);
   for (const s of sliders) {
     const input = sl(`sl-${s.id}`);
     const m = sliderMeta[s.id];
@@ -634,16 +716,16 @@ setTimeout(() => { if (mode === 'overview') fitOverview(); }, (INTRO_S + 1.5) * 
 updateUI();
 
 // ---------- 主循环 ----------
-// rAF 为主驱动; 看门狗: 若 rAF 被节流/停摆 (离屏页、节流环境),
-// 距上次循环超过 100ms 时由 setInterval 接管驱动 (~20fps 保底)
+// rAF 为主驱动 (单链); 看门狗: rAF 被节流/停摆 (离屏页、节流环境) 时,
+// 距上次运行超过 100ms 由 setInterval 直接驱动 (~20fps 保底), 不续期 rAF
 let lastRun = 0;
 let last = 0;
 let frames = 0;
 let dtSum = 0;
 const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-function loop(now) {
-  if (now - lastRun < 12) { requestAnimationFrame(loop); return; }
+function run(now) {
+  if (now - lastRun < 12) return;
   lastRun = now;
   frames++;
   let dt = (now - last) / 1000;
@@ -709,26 +791,27 @@ function loop(now) {
       // 帧末收敛清扫: 循环直到最差违规 < 1px (链式接触需要多遍收敛)
       for (let k = 0; k < 8; k++) {
         sim.collide();
-        let wv = 0;
-        for (let i = 0; i < graph.nodes.length; i++) {
-          for (let j = i + 1; j < graph.nodes.length; j++) {
-            const A = graph.nodes[i], B = graph.nodes[j];
-            const d = Math.hypot(A.pos.x - B.pos.x, A.pos.y - B.pos.y);
-            const viol = (A.radius || 0) + (B.radius || 0) + sim.p.COLLIDE_PAD - d;
-            if (viol > wv) wv = viol;
-          }
-        }
-        if (wv < 1) break;
+        if (worstViolation(graph.nodes, sim.p.COLLIDE_PAD) < 1) break;
       }
-      let maxD = 0, maxV = 0;
+      let maxD2 = 0, maxV2 = 0;
       for (let i = 0; i < graph.nodes.length; i++) {
         const n = graph.nodes[i];
-        maxD = Math.max(maxD, Math.hypot(layoutTarget[i].x - n.pos.x, layoutTarget[i].y - n.pos.y));
-        maxV = Math.max(maxV, Math.hypot(n.vel.x, n.vel.y));
+        const dx = layoutTarget[i].x - n.pos.x, dy = layoutTarget[i].y - n.pos.y;
+        maxD2 = Math.max(maxD2, dx * dx + dy * dy);
+        maxV2 = Math.max(maxV2, n.vel.x * n.vel.x + n.vel.y * n.vel.y);
       }
-      if (maxD < 1.5 && maxV < 0.5) {
+      if (maxD2 < 1.5 * 1.5 && maxV2 < 0.5 * 0.5) {
         layoutTarget = null;
         for (const n of graph.nodes) n.vel.x = n.vel.y = 0;
+      } else {
+        // 停滞检测: 目标需要两节点互换位置时, 硬碰撞下会互顶死锁 (残余几十 px 不再减少)。
+        // 进度 0.6s 无改善即收尾: 保留当前合法布局 (无重叠), 不再空转物理
+        const maxD = Math.sqrt(maxD2);
+        if (maxD < glideBest - 0.3) { glideBest = maxD; glideBestT = now; }
+        else if (now - glideBestT > 600) {
+          layoutTarget = null;
+          for (const n of graph.nodes) n.vel.x = n.vel.y = 0;
+        }
       }
     } else if (dragNode || dragRelax > 0) {
       // 拖拽活物理: 被拖节点强跟随目标 (帧同步平滑), 邻居被碰撞
@@ -772,19 +855,19 @@ function loop(now) {
   ctx.scale(view.s, view.s);
   ctx.translate(-view.x, -view.y);
   graph.draw(ctx, view, now / 1000, hoverNode);
-
-  requestAnimationFrame(loop);
 }
-requestAnimationFrame(loop);
+
+function frame(now) {
+  run(now);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
 setInterval(() => {
-  if (performance.now() - lastRun > 100) loop(performance.now());
+  if (performance.now() - lastRun > 100) run(performance.now());
 }, 50);
 
 // ---------- 调试 / QA 钩子 ----------
 console.log('[MarvelCosmos] ready · mode=' + mode + ' · nodes=' + graph.nodes.length);
-window.__errs = [];
-window.addEventListener('error', (e) => window.__errs.push(`ERR: ${e.message} @${(e.filename || '').split('/').pop()}:${e.lineno}`));
-window.addEventListener('unhandledrejection', (e) => window.__errs.push(`REJ: ${e.reason}`));
 
 window.__app = {
   getMode: () => mode,

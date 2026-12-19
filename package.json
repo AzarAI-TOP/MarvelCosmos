@@ -2,7 +2,7 @@
   "name": "marvel-cosmos",
   "productName": "MarvelCosmos",
   "version": "0.1.0",
-  "description": "漫威电影宇宙 3D 可视化桌面应用 — 角色 · 电影 · 系列时间线",
+  "description": "漫威电影宇宙 2D 关系网络桌面应用 — 角色 · 电影 · 系列时间线",
   "main": "main.js",
   "scripts": {
     "start": "electron .",

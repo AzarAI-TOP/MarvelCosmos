@@ -118,21 +118,22 @@ export class Sim {
   collide() {
     const ns = this.nodes, n = ns.length;
     const pad = this.p.COLLIDE_PAD;
+    // 单次位移上限 (活物理时用于平滑让位, 离线求解为 Infinity)
+    const cap = this.p.COLLIDE_PUSH_CAP || Infinity;
     for (let i = 0; i < n; i++) {
       const a = ns[i];
       for (let j = i + 1; j < n; j++) {
         const b = ns[j];
-        let dx = a.pos.x - b.pos.x;
-        let dy = a.pos.y - b.pos.y;
-        let d = Math.sqrt(dx * dx + dy * dy);
+        const dx = a.pos.x - b.pos.x;
+        const dy = a.pos.y - b.pos.y;
         const minD = (a.radius || 0) + (b.radius || 0) + pad;
-        if (d >= minD || d < 1e-6) continue;
+        const d2 = dx * dx + dy * dy;
+        if (d2 >= minD * minD || d2 < 1e-12) continue; // 平方比较剪枝, 只对重叠对开方
+        const d = Math.sqrt(d2);
         const push = (minD - d) / 2;
         const ux = dx / d, uy = dy / d;
         const wa = a.pinned ? 0 : 1, wb = b.pinned ? 0 : 1;
         const wsum = wa + wb || 1;
-        // 单次位移上限 (活物理时用于平滑让位, 离线求解为 Infinity)
-        const cap = this.p.COLLIDE_PUSH_CAP || Infinity;
         let ma = (push * wa * 2) / wsum;
         let mb = (push * wb * 2) / wsum;
         if (ma > cap) ma = cap;

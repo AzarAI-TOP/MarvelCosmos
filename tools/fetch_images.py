@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # ============================================================
 # 角色头像抓取工具: 从 Wikipedia REST API 获取 MCU 角色条目
-# 的首图, 下载 缩略图(320px 原始) + 640px 大图 到 assets/chars/
+# 的首图, 下载 320px 缩略图到 assets/chars/
 # 用法: python tools/fetch_images.py  (可断点续跑, 已有文件跳过)
 # 图片版权: Wikimedia 上各条目图片, 详情见 assets/chars/manifest.json
 # ============================================================
-import json, re, time, urllib.request, urllib.parse, urllib.error, pathlib, sys
+import json, time, urllib.request, urllib.parse, urllib.error, pathlib, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "assets" / "chars"
@@ -100,8 +100,8 @@ def main():
     manifest = {}
     done = fail = 0
     for cid, titles in CHARS.items():
-        f1, f2 = OUT / f"{cid}.jpg", OUT / f"{cid}_hero.jpg"
-        if f1.exists() and f1.stat().st_size > 800 and f2.exists() and f2.stat().st_size > 800:
+        f1 = OUT / f"{cid}.jpg"
+        if f1.exists() and f1.stat().st_size > 800:
             manifest[cid] = {"status": "ok", "title": "(cached)"}
             done += 1
             continue
@@ -115,17 +115,14 @@ def main():
             fail += 1
             print("NOIMG", cid)
             continue
-        # 640px 属于 Wikimedia 允许的缩略图档位; 若源图不足 640 会回退
-        hero_url = re.sub(r"/(\d+)px-", "/640px-", src)
-        ok_t = save(src, f1)
-        ok_h = save(hero_url, f2) or save(src, f2)
-        if ok_t and ok_h:
+        ok = save(src, f1)
+        if ok:
             done += 1
         else:
             fail += 1
-        manifest[cid] = {"status": "ok" if (ok_t and ok_h) else "partial",
+        manifest[cid] = {"status": "ok" if ok else "partial",
                          "title": used, "src": src}
-        print(("OK  " if ok_t and ok_h else "PART"), cid)
+        print(("OK  " if ok else "PART"), cid)
         time.sleep(0.15)
 
     (OUT / "manifest.json").write_text(

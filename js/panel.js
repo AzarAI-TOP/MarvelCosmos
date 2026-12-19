@@ -31,7 +31,7 @@ function heroFallback(heroNode, char) {
 // ---------- 角色详情 ----------
 export function openCharacter(c, { onMovieClick }) {
   const movies = moviesOfChar(c.id);
-  const img = c.hero || c.img;
+  const img = c.img;
   inner.innerHTML = `
     <div class="p-hero">
       ${img ? `<div class="p-hero-bg" style="background-image:url('${esc(img)}')"></div>

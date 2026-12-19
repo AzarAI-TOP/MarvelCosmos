@@ -51,19 +51,36 @@ python -m http.server 8787   # 浏览器调试 (http://localhost:8787/index.html
 ## 四、核心系统（都是踩坑踩出来的，勿乱动）
 
 ### 1. 确定性求解管道（滑条）
-- **布局 = f(参数)**：`solveLayout` 用独立 `layoutSim`，每次 `reseed(42)` +
-  `reset(6)` + 分块 warm（4×175 @0.12 + 1×200 @0.08）+ 碰撞清扫循环
-  （直至最差违规 <0.1px，上限 40 遍）。同参数必得相同布局。
-- **分块跨帧执行**：求解状态机 `solveJob`（warm→relax→sweep），每帧只跑
-  ~3-4ms。曾经同步 25ms 跑在 rAF 里 → 用户报"卡卡的"。
+- **基准布局 baseLayout**：入场物理与求解器同种子同初值（`sim` 与 `layoutSim`
+  都是 seed 42 + `reset(6)`）→ 入场 700 步 = 求解暖机阶段；入场结束后求解器从
+  入场终态 (pos+vel) 继续 300 步 @0.08 + 碰撞清扫（<0.1px，上限 40 遍）得到
+  `baseLayout` = 默认参数布局（与旧版"从 reset(6) 全场重解"的默认布局逐像素相同）。
+- **参数变化 = 从 baseLayout 松弛**：复制 baseLayout 位置（速度清零）、套用当前
+  参数 → `layoutSim.warm(300, 0.08)`（分块 75 步/帧）+ 碰撞清扫。`reseed(42)` 保证
+  同参数 → 同一布局；默认参数直接发布 `baseLayout`（无需求解）。目标随参数连续变化
+  （相邻参数差几十 px）。PITFALL: 不要退回"每个参数从 reset(6) 全场重解"——
+  该力导向系统对参数混沌（间距 16→17 目标整体错位 1200px，最近邻仅 4/76 相同），
+  目标位移上千 px，弹簧滑行在硬碰撞下到不了（永久卡在途中 ~700px、minClear 15.0）。
+- **分块跨帧执行**：求解状态机 `solveJob`（warm→sweep），每帧只跑 ~4ms，不阻塞渲染。
 - **临界阻尼弹簧追踪目标**（K=20, τ≈0.22s, 速度上限 350px/s）：
   `v += (target−pos)·K·dt; v *= e^(−2√K·dt); pos += v·dt`。
   不用 easeOutCubic 补间重启（顿挫），不用指数平滑（太快，用户嫌不丝滑）。
 - **滑行防覆盖**：积分按 ≤16ms 子步长切分，每子步顺序：
-  弹簧加速 → `contactDamp()`（接触阻尼在**位置积分之前**清零接近速度，
-  6px 提前带）→ 位置积分 → `collide()` 兜底；帧末再加收敛清扫循环
-  （collide + 违规检查直至 <1px，上限 8 遍）。
+  弹簧加速 → `contactDamp()`（仅对已侵入接触带 d < r1+r2+pad 的节点对清零
+  双方接近速度，必须在位置积分之前）→ 位置积分 → `collide()` 兜底；帧末再加
+  收敛清扫循环（collide + 违规检查直至 <1px，上限 8 遍）。
+  PITFALL: contactDamp 不要加"提前带"（曾用 6px）——大节点（半径 100+）会被
+  邻居群卡住 → 极限环，永不收敛（残余 1~7px、目标永不释放、每帧空转物理）。
+- **停滞收尾**：目标要求两节点互换位置时，硬碰撞下互顶死锁（残余几十 px 不再减少）。
+  进度 0.6s 无改善（<0.3px）即 `layoutTarget = null`，保留当前合法布局（无重叠）。
+  实测：单项滑条跳变 1.5~3s 收尾、minClear ≥ pad−1；多数往返能精确回到
+  baseLayout（≤0.2px），死锁路径停在距目标 ~50px 内的合法布局（不要求精确可逆）。
 - 节流 120ms；`finishSolve` 在拖拽进行中不发布目标。
+
+### 1b. 主循环（rAF 单链 + 看门狗）
+- `frame()` 每次只续期一个 rAF；看门狗（setInterval 50ms，距上次 >100ms）**直接
+  调用 `run()` 不续期 rAF**。旧写法 `loop()` 里无条件 `requestAnimationFrame(loop)`，
+  rAF 被节流时每个看门狗 tick 都叠加一条新 rAF 链（回调数越积越多）。
 
 ### 2. 拖拽（活物理）
 - pointerdown：pin 节点、**初始化 dragTarget = 节点当前位置**（默认 (0,0)
@@ -78,6 +95,13 @@ python -m http.server 8787   # 浏览器调试 (http://localhost:8787/index.html
 - 三模式：overview（力导向）/ character（星状聚焦）/ chain（系列时间线链）。
 - `undoStack`/`undoFocus`：点同一节点弹栈平滑返回；pointerup 中
   `downMoved > 5` 才算拖拽，否则落聚焦逻辑（早 return 会吞掉点击）。
+- 离开总览时记录位置快照 `overviewSnapshot`（滑行中则取 layoutTarget）；返回总览
+  时把被聚焦模式移动过的节点直接复位（>0.5px 的），opacity 置 0 随其余节点淡入
+  —— 位移可达数百 px，弹簧滑行会被邻居卡住，不能复用滑行。
+- hover 暗化只在 overview 生效：`hoverFocusSet = mode==='overview' ? 集合 : null`，
+  进入聚焦模式清空。否则聚焦模式会沿用总览的过期悬停集合，把可见的时间线卡片暗成 0.15。
+- pointerdown 只认左键（`e.button === 0`）并 `setPointerCapture`（try/catch，合成
+  事件无活动指针）；`pointercancel` 释放被拖节点并给 `dragRelax`（否则拖出窗口松手会永久 pin）。
 
 ### 4. 关键常数
 - seed=42；滑条默认：节点间距 16（COLLIDE_PAD）、斥力 1.0（REPULSION 60, 1/r 衰减）、
@@ -85,25 +109,32 @@ python -m http.server 8787   # 浏览器调试 (http://localhost:8787/index.html
   斥力 0.1-6、连线 0.4-2.2、向心 0.001-0.012。
 - 节点尺寸：`0.75 + 0.55*log10(1+deg)`；电影半径=盒外接圆/2。
 - 入场：YEAR_MIN=2008 → YEAR_MAX=2024，INTRO_S=8，相机每 0.7s fitOverview。
-- 重置按钮 handler 恢复上述默认值（与 `layout.js BASE_PARAMS` 保持一致，
-  别只改一边）。
+- 重置按钮 handler 用 `Object.assign(sim.p, BASE_PARAMS)`；sliderMeta 默认值也取自
+  `BASE_PARAMS`（单一来源，别在 app.js 里硬编码数字）。
+- 图片资源：`assets/chars/*_hero.jpg` 与头像逐字节相同，已删除；data.js 不再有
+  `hero` 字段，面板直接用 `c.img`（320px 头像）。
 
 ## 五、验证与 QA
 
 - 调试钩子：`window.__app.stats()` 返回 `{bbox, minClear, budget:{intro,solve,job,target,drag,relax}, view, mode, focus}`；
-  `window.__errs` 收集运行时错误；`projectNode(id)` 屏幕投影；`_sim/_graph` 可直捣。
+  `window.__errs` 收集运行时错误（在模块最前注册，覆盖初始化期）；`projectNode(id)` 屏幕投影；`_sim/_graph` 可直捣。
 - 无重叠验证：静态布局 minClear ≥ 垫值−1px；滑行/拖拽全程 minClear > 0。
-- 可逆性验证（滑条）：位置指纹（9 锚点投影坐标哈希）往返一致。
-- 三模式回归：character=10 节点 / chain=4 / overview=76，`__errs` 为空。
+- 滑条收敛验证：跳变/拖动后 `stats().budget.target` 应在 ~1-3.5s 内变回 false
+  （停滞收尾兜底 0.6s）；单项跳变实测 1.4-2.7s、极端累积序列 ≤6s。往返可逆性只在
+  无死锁路径上精确（≤0.2px），死锁路径停在 ~50px 内的合法布局。
+- 三模式回归：character=10 节点 / chain=4 / overview=76，`__errs` 为空；undo 返回后
+  `visibleNodes=76`、位置与进入前一致（快照复位，实测 maxPosDelta 0）、minClear ≥ pad−1。
 - 浏览器 QA 陷阱：harness 会缓存 JS（先 `Network.setCacheDisabled` 再 reload）、
   窗口尺寸每次调用会重置（**用世界坐标验证拖拽，别用屏幕投影**）、
-  合成 PointerEvent 需 pointerId≠1 且 isPrimary:false。
+  合成 PointerEvent 需 pointerId≠1 且 isPrimary:false；新开 browser session 的窗口
+  可能被节流（rAF 几乎不跑、帧数极低）→ 计时类 QA 用默认 session。
 
 ## 六、Git 状态
 
-仓库干净。最新提交 `036c903`（拖拽丝滑化）。关键里程碑：
-`81f36d8` 2D 重写 → `d3058a0` 五问题批量 → `0cd402a` 确定性求解 →
-`d7cc238` 滑行无覆盖 → `036c903` 拖拽丝滑化。
+仓库干净。最新提交见 `git log -1`（本次 review：滑条求解连续化 + 滑行收敛修复 +
+悬停/指针/主循环修复 + 资源去重）。关键里程碑：`81f36d8` 2D 重写 →
+`d3058a0` 五问题批量 → `0cd402a` 确定性求解 → `d7cc238` 滑行无覆盖 →
+`036c903` 拖拽丝滑化 → 本次 review 修复。
 
 ## 七、用户偏好（重要）
 

@@ -24,7 +24,7 @@ if (!gotLock) {
       height: 940,
       minWidth: 1080,
       minHeight: 680,
-      backgroundColor: '#07090f',
+      backgroundColor: '#1a1b26',
       autoHideMenuBar: true,
       title: 'MarvelCosmos · 漫威宇宙 2D 关系网络',
       show: false,
