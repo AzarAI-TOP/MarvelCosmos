@@ -6,9 +6,10 @@
 
 // 基准参数 (滑条默认值对应的实际数值)
 export const BASE_PARAMS = {
-  REPULSION: 2000,     // 库仑斥力常数 (F = k / d²)
-  REPULSION_CAP: 80,   // 单对斥力上限, 防止爆炸
-  CENTER_K: 0.0035,    // 向心引力系数
+  REPULSION: 60,      // 斥力常数 F = k / d (1/r 衰减, 全程与弹簧同量级;
+                       // 1/d² 在均衡距离上比弹簧弱 10 倍以上, 滑条形同虚设)
+  REPULSION_CAP: 4,    // 单对斥力上限, 防止爆炸
+  CENTER_K: 0.006,     // 向心引力系数
   DAMPING: 0.9,        // 每次迭代的速度衰减
   MAX_SPEED: 12,       // 速度上限 (px/迭代)
   COLLIDE_PAD: 16,     // 碰撞最小净间距 (px, 节点间距滑条)
@@ -27,10 +28,10 @@ export class Sim {
     this.springs.push({ a, b, rest, k });
   }
 
-  reset() {
+  reset(spread = 120) {
     for (const n of this.nodes) {
-      n.pos.x = (Math.random() - 0.5) * 120;
-      n.pos.y = (Math.random() - 0.5) * 120;
+      n.pos.x = (Math.random() - 0.5) * spread;
+      n.pos.y = (Math.random() - 0.5) * spread;
       n.pos.z = 0;
       n.vel.x = n.vel.y = n.vel.z = 0;
     }
@@ -55,7 +56,7 @@ export class Sim {
         let d2 = dx * dx + dy * dy;
         if (d2 < 0.09) { d2 = 0.09; dx = Math.random() - 0.5; dy = Math.random() - 0.5; }
         const d = Math.sqrt(d2);
-        const f = Math.min(p.REPULSION / d2, p.REPULSION_CAP) / d;
+        const f = Math.min(p.REPULSION / d, p.REPULSION_CAP) / d;
         const fx = dx * f, fy = dy * f;
         a.vel.x += fx * h; a.vel.y += fy * h;
         b.vel.x -= fx * h; b.vel.y -= fy * h;

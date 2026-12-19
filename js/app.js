@@ -27,8 +27,12 @@ const tooltip = document.getElementById('tooltip');
 // ---------- 图谱与物理 ----------
 const graph = buildGraph2d({ SERIES, MOVIES, CHARACTERS, seriesById });
 const sim = new Sim(graph.nodes);
-sim.reset();
-sim.warm(700, 0.12);
+// 节点从中心极小区块出发, 由运行时物理逐帧"绽放"成最终布局 (Obsidian 式开场)
+// introBudget: 启动时排队的高强度积分预算 (每帧消耗, 布局在头几秒内成形)
+// sliderBudget: 滑条改动时的重排预算 (比 intro 更快, 跟随拖动实时重排)
+sim.reset(6);
+let introBudget = 700;
+let sliderBudget = 0;
 
 // 出入度定标: 节点大小与连接数正相关 (对数缩放, 幅度加大 0.75~1.75x)
 for (const n of graph.nodes) {
@@ -42,6 +46,7 @@ for (const n of graph.nodes) {
 
 // ---------- 入场动画: 按电影上映年份逐个浮现 (~8s 走完) ----------
 const bootT = performance.now() / 1000;
+let lastIntroFit = -10; // 绽放期相机跟随计时
 const YEAR_MIN = 2008, YEAR_MAX = 2024, INTRO_S = 8;
 for (const n of graph.nodes) {
   const year = n.role === "movie"
@@ -441,7 +446,7 @@ window.addEventListener('resize', () => {
 const sl = (id) => document.getElementById(id);
 const sliders = [
   { id: "spacing", label: "节点间距", get: () => sim.p.COLLIDE_PAD, set: (v) => { sim.p.COLLIDE_PAD = v; } },
-  { id: "repulsion", label: "斥力", get: () => sim.p.REPULSION / 2000, set: (v) => { sim.p.REPULSION = 2000 * v; } },
+  { id: "repulsion", label: "斥力", get: () => sim.p.REPULSION / 60, set: (v) => { sim.p.REPULSION = 60 * v; } },
   { id: "linklen", label: "连线长度", get: () => sim.p.REST_MUL, set: (v) => { sim.p.REST_MUL = v; } },
   { id: "linkk", label: "连线强度", get: () => sim.p.K_MUL, set: (v) => { sim.p.K_MUL = v; } },
 ];
@@ -462,22 +467,24 @@ for (const s of sliders) {
     const v = parseFloat(input.value);
     s.set(v);
     val.textContent = m.fmt(v);
-    // 参变后给一点速度扰动, 打破对称构型, 布局立即有可见反应
-    for (const n of graph.nodes) {
-      n.vel.x += (Math.random() - 0.5) * 7;
-      n.vel.y += (Math.random() - 0.5) * 7;
-    }
+    // Obsidian 式重排: 参数变化后重注积分预算 + 速度清零,
+    // 图形跟随滑条实时重排 (连续拖动时预算持续补充, 手感跟随)
+    sliderBudget = Math.max(sliderBudget, 360);
+    for (const n of graph.nodes) n.vel.x = n.vel.y = 0;
   });
 }
 sl('s-reset').addEventListener('click', () => {
-  sim.p.COLLIDE_PAD = 16; sim.p.REPULSION = 2000;
-  sim.p.REST_MUL = 1; sim.p.CENTER_K = 0.0035; sim.p.K_MUL = 1;
+  sim.p.COLLIDE_PAD = 16; sim.p.REPULSION = 60;
+  sim.p.REST_MUL = 1; sim.p.CENTER_K = 0.006; sim.p.K_MUL = 1;
   for (const s of sliders) {
     const input = sl(`sl-${s.id}`);
     const m = sliderMeta[s.id];
     input.value = m.def;
     sl(`v-${s.id}`).textContent = m.fmt(m.def);
   }
+  // 复位也触发一次重排动画
+  sliderBudget = Math.max(sliderBudget, 400);
+  for (const n of graph.nodes) n.vel.x = n.vel.y = 0;
 });
 
 // ---------- 初始视图 ----------
@@ -506,10 +513,27 @@ function loop(now) {
   dtSum += dt;
 
   if (mode === 'overview') {
-    const h = dt / 3;
-    for (let i = 0; i < 3; i++) sim.step(h);
-    // 入场: 按年份依次浮现
     const tNow = now / 1000 - bootT;
+    // 高强度积分预算: 启动绽放 (慢速) / 滑条重排 (快速, 跟随拖动)
+    let take = 0;
+    if (introBudget > 0) take = 2;
+    if (sliderBudget > 0) take = Math.max(take, 8);
+    if (take > 0) {
+      for (let i = 0; i < Math.min(take, introBudget + sliderBudget); i++) {
+        sim.step(0.12);
+      }
+      introBudget = Math.max(0, introBudget - take);
+      sliderBudget = Math.max(0, sliderBudget - take);
+      // 绽放期间相机跟随: 每隔 ~0.7s 重新取景, 镜头随图形展开逐渐拉远
+      if (introBudget > 0 && tNow - lastIntroFit > 0.7) {
+        lastIntroFit = tNow;
+        fitOverview();
+      }
+    } else {
+      // 稳定后低强度持续积分, 保持轻微活性
+      for (let i = 0; i < 2; i++) sim.step(dt / 2);
+    }
+    // 入场: 按年份依次浮现
     for (const n of graph.nodes) {
       if (n.opacityTarget === 0 && tNow >= n.appearAt) n.opacityTarget = 1;
     }
