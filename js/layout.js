@@ -1,12 +1,24 @@
 // ============================================================
 // 2D 力导向布局 — 手写物理模拟 (O(n²) 斥力 + 弹簧 + 向心引力)
 // 76 个节点全对计算, 零依赖; 坐标单位为像素 (z 恒为 0)
+// 确定性: 固定种子 PRNG, 同一参数必定得到同一布局 (滑条可逆性的基础)
 // params 可运行时修改 (左下角滑条实时调参)
 // ============================================================
 
+/** mulberry32 种子随机数 (确定性求解用) */
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 // 基准参数 (滑条默认值对应的实际数值)
 export const BASE_PARAMS = {
-  REPULSION: 60,      // 斥力常数 F = k / d (1/r 衰减, 全程与弹簧同量级;
+  REPULSION: 60,       // 斥力常数 F = k / d (1/r 衰减, 全程与弹簧同量级;
                        // 1/d² 在均衡距离上比弹簧弱 10 倍以上, 滑条形同虚设)
   REPULSION_CAP: 4,    // 单对斥力上限, 防止爆炸
   CENTER_K: 0.006,     // 向心引力系数
@@ -18,20 +30,26 @@ export const BASE_PARAMS = {
 };
 
 export class Sim {
-  constructor(nodes, params = {}) {
+  constructor(nodes, params = {}, seed = 1) {
     this.nodes = nodes;
     this.p = { ...BASE_PARAMS, ...params };
     this.springs = []; // {a, b, rest, k}
+    this.rand = mulberry32(seed);
   }
 
   addSpring(a, b, rest, k) {
     this.springs.push({ a, b, rest, k });
   }
 
+  /** 重置随机流: 同一种子下求解过程完全可复现 */
+  reseed(seed) {
+    this.rand = mulberry32(seed);
+  }
+
   reset(spread = 120) {
     for (const n of this.nodes) {
-      n.pos.x = (Math.random() - 0.5) * spread;
-      n.pos.y = (Math.random() - 0.5) * spread;
+      n.pos.x = (this.rand() - 0.5) * spread;
+      n.pos.y = (this.rand() - 0.5) * spread;
       n.pos.z = 0;
       n.vel.x = n.vel.y = n.vel.z = 0;
     }
@@ -54,7 +72,7 @@ export class Sim {
         let dx = a.pos.x - b.pos.x;
         let dy = a.pos.y - b.pos.y;
         let d2 = dx * dx + dy * dy;
-        if (d2 < 0.09) { d2 = 0.09; dx = Math.random() - 0.5; dy = Math.random() - 0.5; }
+        if (d2 < 0.09) { d2 = 0.09; dx = this.rand() - 0.5; dy = this.rand() - 0.5; }
         const d = Math.sqrt(d2);
         const f = Math.min(p.REPULSION / d, p.REPULSION_CAP) / d;
         const fx = dx * f, fy = dy * f;
