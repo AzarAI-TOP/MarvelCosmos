@@ -24,6 +24,7 @@ export const BASE_PARAMS = {
   CENTER_K: 0.006,     // 向心引力系数
   DAMPING: 0.9,        // 每次迭代的速度衰减
   MAX_SPEED: 12,       // 速度上限 (px/迭代)
+  COLLIDE_PUSH_CAP: Infinity, // 碰撞单次位移上限 (px/节点/遍; Infinity=即时全推)
   COLLIDE_PAD: 16,     // 碰撞最小净间距 (px, 节点间距滑条)
   REST_MUL: 1,         // 弹簧静止长度倍率
   K_MUL: 1,            // 弹簧强度倍率
@@ -130,10 +131,16 @@ export class Sim {
         const ux = dx / d, uy = dy / d;
         const wa = a.pinned ? 0 : 1, wb = b.pinned ? 0 : 1;
         const wsum = wa + wb || 1;
-        a.pos.x += ux * push * wa * 2 / wsum;
-        a.pos.y += uy * push * wa * 2 / wsum;
-        b.pos.x -= ux * push * wb * 2 / wsum;
-        b.pos.y -= uy * push * wb * 2 / wsum;
+        // 单次位移上限 (活物理时用于平滑让位, 离线求解为 Infinity)
+        const cap = this.p.COLLIDE_PUSH_CAP || Infinity;
+        let ma = (push * wa * 2) / wsum;
+        let mb = (push * wb * 2) / wsum;
+        if (ma > cap) ma = cap;
+        if (mb > cap) mb = cap;
+        a.pos.x += ux * ma;
+        a.pos.y += uy * ma;
+        b.pos.x -= ux * mb;
+        b.pos.y -= uy * mb;
       }
     }
   }

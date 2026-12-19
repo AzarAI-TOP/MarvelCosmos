@@ -422,6 +422,7 @@ function enterOverview() {
 let hoverNode = null;
 let downX = 0, downY = 0, downMoved = 0;
 let dragNode = null, dragOffX = 0, dragOffY = 0;
+let dragTarget = { x: 0, y: 0 }; // 被拖节点的帧同步跟随目标
 let panLastX = 0, panLastY = 0;
 let fling = []; // [{t, wx, wy}] 拖拽轨迹采样
 
@@ -448,6 +449,10 @@ canvas.addEventListener('pointerdown', (e) => {
     dragNode = n;
     dragOffX = w.x - n.pos.x;
     dragOffY = w.y - n.pos.y;
+    // 关键: 初始化跟随目标为节点当前位置, 否则首个 pointermove 前
+    // 节点会被弹簧拽向世界原点 (dragTarget 默认 0,0 -> 大闪现)
+    dragTarget.x = n.pos.x;
+    dragTarget.y = n.pos.y;
     n.pinned = true;
     if (layoutTarget) {
       layoutTarget = null; // 拖拽接管: 取消进行中的平滑追踪
@@ -465,28 +470,16 @@ canvas.addEventListener('pointermove', (e) => {
   const rect = canvas.getBoundingClientRect();
   if (dragNode) {
     const w = view.toWorld(e.clientX - rect.left, e.clientY - rect.top);
-    dragNode.pos.x = w.x - dragOffX;
-    dragNode.pos.y = w.y - dragOffY;
-    dragNode.target.x = dragNode.pos.x;
-    dragNode.target.y = dragNode.pos.y;
-    // 拖拽局部碰撞避让: 被拖节点沿接触法线被推出, 其余节点不动
-    for (const o of graph.nodes) {
-      if (o === dragNode || o.opacity <= 0.02) continue;
-      const minD = (dragNode.radius || 0) + (o.radius || 0) + 16;
-      const dx = dragNode.pos.x - o.pos.x, dy = dragNode.pos.y - o.pos.y;
-      const d = Math.hypot(dx, dy);
-      if (d < minD && d > 1e-6) {
-        dragNode.pos.x = o.pos.x + (dx / d) * minD;
-        dragNode.pos.y = o.pos.y + (dy / d) * minD;
-      }
-    }
-    const now = performance.now();
-    fling.push({ t: now, wx: w.x, wy: w.y });
+    // 只更新拖拽目标: 实际位置由主循环的强跟随弹簧逐帧平滑接近
+    // (直接设位置会按 pointer 事件频率跳动, 与帧率不同步 -> 闪现)
+    dragTarget.x = w.x - dragOffX;
+    dragTarget.y = w.y - dragOffY;
+    fling.push({ t: performance.now(), wx: w.x, wy: w.y });
     if (fling.length > 4) fling.shift();
     downMoved += Math.abs(e.clientX - downX) + Math.abs(e.clientY - downY);
     downX = e.clientX; downY = e.clientY;
     tooltip.hidden = true;
-    return;
+    return; // 关键: 拖拽期间禁止落入平移分支 (否则视图与节点同动, 节点飞走)
   }
   if (e.buttons & 1) {
     // 平移
@@ -521,12 +514,16 @@ canvas.addEventListener('pointerup', (e) => {
   if (!Number.isFinite(e.clientX) || !Number.isFinite(e.clientY)) return;
   if (dragNode) {
     if (downMoved > 5) {
-      // 真拖拽: 依轨迹给个甩出速度 (px/s)
+      // 真拖拽: 依轨迹给个甩出速度 (减弱并限速, 释放后平滑滑出)
       if (fling.length >= 2) {
         const a = fling[0], b = fling[fling.length - 1];
         const dt = Math.max((b.t - a.t) / 1000, 0.016);
-        dragNode.vel.x = (b.wx - a.wx) / dt * 0.25;
-        dragNode.vel.y = (b.wy - a.wy) / dt * 0.25;
+        let fvx = ((b.wx - a.wx) / dt) * 0.18;
+        let fvy = ((b.wy - a.wy) / dt) * 0.18;
+        const fsp = Math.hypot(fvx, fvy);
+        if (fsp > 500) { fvx *= 500 / fsp; fvy *= 500 / fsp; }
+        dragNode.vel.x = fvx;
+        dragNode.vel.y = fvy;
       }
       dragNode.pinned = false;
       dragNode = null;
@@ -734,9 +731,18 @@ function loop(now) {
         for (const n of graph.nodes) n.vel.x = n.vel.y = 0;
       }
     } else if (dragNode || dragRelax > 0) {
-      // 拖拽活物理: 被拖节点被固定, 邻居被碰撞推开并沿弹簧传播 (实时响应)
-      for (let i = 0; i < 4; i++) sim.step(0.12);
-      if (!dragNode) dragRelax = Math.max(0, dragRelax - 4);
+      // 拖拽活物理: 被拖节点强跟随目标 (帧同步平滑), 邻居被碰撞
+      // 推开 (单次位移受限 -> 分几帧让位) 并沿弹簧传播
+      if (dragNode) {
+        const fk = 1 - Math.exp(-40 * dt); // τ≈25ms 强跟随, 帧同步
+        dragNode.pos.x += (dragTarget.x - dragNode.pos.x) * fk;
+        dragNode.pos.y += (dragTarget.y - dragNode.pos.y) * fk;
+      }
+      const prevCap = sim.p.COLLIDE_PUSH_CAP;
+      sim.p.COLLIDE_PUSH_CAP = 3; // 活物理: 每 tick 最多推 3px, 平滑让位
+      for (let i = 0; i < 5; i++) sim.step(0.08);
+      sim.p.COLLIDE_PUSH_CAP = prevCap;
+      if (!dragNode) dragRelax = Math.max(0, dragRelax - 5);
     }
     // 入场: 按年份依次浮现
     for (const n of graph.nodes) {
