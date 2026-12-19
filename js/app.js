@@ -415,7 +415,10 @@ canvas.addEventListener('pointerdown', (e) => {
     dragOffX = w.x - n.pos.x;
     dragOffY = w.y - n.pos.y;
     n.pinned = true;
-    layoutTarget = null; // 拖拽接管: 取消进行中的平滑追踪
+    if (layoutTarget) {
+      layoutTarget = null; // 拖拽接管: 取消进行中的平滑追踪
+      for (const o of graph.nodes) o.vel.x = o.vel.y = 0;
+    }
     fling = [{ t: performance.now(), wx: w.x, wy: w.y }];
   } else {
     dragNode = null;
@@ -633,8 +636,8 @@ function loop(now) {
         solveQueued = true; // 入场结束后规范化为确定性布局
       }
     } else if (solveQueued || solveJob) {
-      // 确定性重解 (分块, 节流 ~90ms): 每帧推进一小块, 渲染不被阻塞
-      if (solveQueued && !solveJob && performance.now() - lastSolveT > 90) {
+      // 确定性重解 (分块, 节流 ~120ms): 每帧推进一小块, 渲染不被阻塞
+      if (solveQueued && !solveJob && performance.now() - lastSolveT > 120) {
         solveQueued = false;
         lastSolveT = performance.now();
         startSolve();
@@ -642,19 +645,26 @@ function loop(now) {
       if (solveJob) solveStep();
     }
     if (layoutTarget) {
-      // 指数平滑追踪求解目标: 时间常数 ~0.11s, 速度连续不顿挫,
-      // 连续拖动滑条时目标不断更新, 图形平稳流动
-      const k = 1 - Math.exp(-9 * dt);
-      let maxD = 0;
+      // 临界阻尼弹簧追踪求解目标 (K=20, τ≈0.22s): 起步慢/中段滑/结尾柔,
+      // 比指数平滑更丝滑; 连续拖动时目标不断更新, 图形平稳滑行
+      const K = 20, C = 2 * Math.sqrt(K);
+      let maxD = 0, maxV = 0;
       for (let i = 0; i < graph.nodes.length; i++) {
         const n = graph.nodes[i];
-        const dx = layoutTarget[i].x - n.pos.x;
-        const dy = layoutTarget[i].y - n.pos.y;
-        n.pos.x += dx * k;
-        n.pos.y += dy * k;
-        maxD = Math.max(maxD, Math.hypot(dx, dy));
+        n.vel.x += (layoutTarget[i].x - n.pos.x) * K * dt;
+        n.vel.y += (layoutTarget[i].y - n.pos.y) * K * dt;
+        const vd = Math.exp(-C * dt);
+        n.vel.x *= vd;
+        n.vel.y *= vd;
+        n.pos.x += n.vel.x * dt;
+        n.pos.y += n.vel.y * dt;
+        maxD = Math.max(maxD, Math.hypot(layoutTarget[i].x - n.pos.x, layoutTarget[i].y - n.pos.y));
+        maxV = Math.max(maxV, Math.hypot(n.vel.x, n.vel.y));
       }
-      if (maxD < 0.5) layoutTarget = null;
+      if (maxD < 0.5 && maxV < 0.5) {
+        layoutTarget = null;
+        for (const n of graph.nodes) n.vel.x = n.vel.y = 0;
+      }
     } else if (dragNode || dragRelax > 0) {
       // 拖拽活物理: 被拖节点被固定, 邻居被碰撞推开并沿弹簧传播 (实时响应)
       for (let i = 0; i < 4; i++) sim.step(0.12);
