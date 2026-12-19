@@ -109,7 +109,14 @@ export class Sim {
 
     // 碰撞分离 (直接位移, d3-collide 风格): 枢纽节点的弹簧网拉力远超
     // 单对斥力, 必须每步直接把重叠对推开才能保证净间距
-    const pad = p.COLLIDE_PAD;
+    // 注意: 顺序单遍会让后处理的对重新压回先前的对, 求解后应多跑几遍
+    this.collide();
+  }
+
+  /** 单遍碰撞分离 (可重入, 求解收尾时多跑几遍消除残余重叠) */
+  collide() {
+    const ns = this.nodes, n = ns.length;
+    const pad = this.p.COLLIDE_PAD;
     for (let i = 0; i < n; i++) {
       const a = ns[i];
       for (let j = i + 1; j < n; j++) {

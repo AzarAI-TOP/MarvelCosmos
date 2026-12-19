@@ -53,6 +53,8 @@ for (const n of graph.nodes) {
     ? n.baseR * n.sizeFactor
     : Math.max(n.w0, n.h0) / 2 * n.sizeFactor;
 }
+// 求解器节点同步碰撞半径 (必须在尺寸定标之后, 否则求解器无视节点大小 -> 布局重叠)
+graph.nodes.forEach((n, i) => { layoutNodes[i].radius = n.radius; });
 
 // ---------- 入场动画: 按电影上映年份逐个浮现 (~8s 走完) ----------
 const bootT = performance.now() / 1000;
@@ -105,6 +107,23 @@ function solveLayout() {
   layoutSim.reseed(42);   // 每次求解重置随机流: 同参数 -> 完全相同的布局
   layoutSim.reset(6);
   layoutSim.warm(700, 0.12);
+  layoutSim.warm(200, 0.08); // 短放松: 让弹簧适应清扫后的间距
+  // 顺序碰撞遍历有残余重叠: 循环清扫直至无违反 (最多 20 遍, 每遍 ~1ms)
+  for (let i = 0; i < 20; i++) {
+    layoutSim.collide();
+    let worst = 0;
+    for (let a = 0; a < layoutNodes.length; a++) {
+      for (let b = a + 1; b < layoutNodes.length; b++) {
+        const dx = layoutNodes[a].pos.x - layoutNodes[b].pos.x;
+        const dy = layoutNodes[a].pos.y - layoutNodes[b].pos.y;
+        const d = Math.hypot(dx, dy);
+        const viol = (layoutNodes[a].radius || 0) + (layoutNodes[b].radius || 0)
+          + layoutSim.p.COLLIDE_PAD - d;
+        if (viol > worst) worst = viol;
+      }
+    }
+    if (worst < 0.1) break;
+  }
   const post = layoutNodes.map(n => ({ x: n.pos.x, y: n.pos.y }));
   const pre = graph.nodes.map(n => ({ x: n.pos.x, y: n.pos.y }));
   layoutTween = { t: 0, dur: 0.45, pre, post };
@@ -366,6 +385,17 @@ canvas.addEventListener('pointermove', (e) => {
     dragNode.pos.y = w.y - dragOffY;
     dragNode.target.x = dragNode.pos.x;
     dragNode.target.y = dragNode.pos.y;
+    // 拖拽局部碰撞避让: 被拖节点沿接触法线被推出, 其余节点不动
+    for (const o of graph.nodes) {
+      if (o === dragNode || o.opacity <= 0.02) continue;
+      const minD = (dragNode.radius || 0) + (o.radius || 0) + 16;
+      const dx = dragNode.pos.x - o.pos.x, dy = dragNode.pos.y - o.pos.y;
+      const d = Math.hypot(dx, dy);
+      if (d < minD && d > 1e-6) {
+        dragNode.pos.x = o.pos.x + (dx / d) * minD;
+        dragNode.pos.y = o.pos.y + (dy / d) * minD;
+      }
+    }
     const now = performance.now();
     fling.push({ t: now, wx: w.x, wy: w.y });
     if (fling.length > 4) fling.shift();
@@ -647,6 +677,18 @@ window.__app = {
       mode, focusId,
       visibleNodes: vis.length,
       bbox: Math.round(r * 10) / 10,
+      minClear: (() => {
+        let m = Infinity;
+        const vis = graph.nodes.filter(n => n.opacity > 0.02);
+        for (let i = 0; i < vis.length; i++) {
+          for (let j = i + 1; j < vis.length; j++) {
+            const d = Math.hypot(vis[i].pos.x - vis[j].pos.x, vis[i].pos.y - vis[j].pos.y);
+            const c = d - (vis[i].radius || 0) - (vis[j].radius || 0);
+            if (c < m) m = c;
+          }
+        }
+        return m === Infinity ? 0 : Math.round(m * 10) / 10;
+      })(),
       view: { x: Math.round(view.x), y: Math.round(view.y), s: Math.round(view.s * 100) / 100 },
       panelOpen: document.getElementById('panel').classList.contains('open'),
       hover: hoverNode ? hoverNode.id : null,
