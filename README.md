@@ -1,5 +1,7 @@
 # MarvelCosmos · 漫威宇宙 2D 关系网络
 
+> **由 Hermes Agent 设计与开发** — 底层大模型：**DeepSeek Flash**
+
 把漫威电影宇宙 (MCU) 变成一张可探索的 **2D 关系网络**（Obsidian Graph View 风格 + Tokyo Night 配色）：角色是圆形头像盘（照片圆形裁剪，大小按出演电影数对数定标），电影是内嵌片名的圆角矩形卡片，系列电影按时间顺序连成链，电影与出演角色之间有线相连。
 
 ## 功能
@@ -68,6 +70,12 @@ marvel-cosmos/
     ├── fetch_covers.py   # 封面抓取脚本 (B 站 WBI 签名)
     └── tune_layout.js    # 布局离线调参工具
 ```
+
+## 制作
+
+- **设计与开发**：[Hermes Agent](https://hermes-agent.nousresearch.com) —— 需求拆解、架构与编码、UI/UX 评审、测试验证均由 Hermes 完成
+- **底层大模型**：**DeepSeek Flash**（DeepSeek）
+- **人类角色**：提出需求、体验试用与验收；资料与图片素材来源见下
 
 ## 数据与图片版权
 

@@ -18,7 +18,7 @@
 ## 二、运行
 
 ```bash
-cd C:/Users/ASUS/AzarAI-TOP/marvel-cosmos
+cd MarvelCosmos
 npx electron .          # 桌面运行
 python -m http.server 8787   # 浏览器调试 (http://localhost:8787/index.html)
 ```
