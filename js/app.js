@@ -21,6 +21,9 @@ const CHAR_EDGE = "#3b4261";      // 出演连线 (东京夜暗蓝)
 const STAR_EDGE = "#7aa2f7";      // 角色星状连线 (东京夜蓝)
 const CHAIN_GAP = 70;             // 时间线节点间净间距 (px)
 const STAR_RADIUS = 270;          // 星状网络半径 (px)
+const STAR_CHAR_SCALE = 1.75;     // 聚焦角色放大倍数 (星状模式的主角)
+const CARD_CAP_FOCUS = 1.15;      // 聚焦模式电影卡片尺寸上限 (压过度数放大, 不喧宾夺主)
+const FOCUS_MAX_S = 1.35;         // 聚焦模式取景最大缩放 (单片角色不会把卡片放到 400px)
 
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
@@ -28,6 +31,13 @@ const hudStats = document.getElementById('hud-stats');
 const focusChip = document.getElementById('focus-chip');
 const resetBtn = document.getElementById('reset');
 const tooltip = document.getElementById('tooltip');
+const settingsEl = document.getElementById('settings');
+const hintEl = document.getElementById('hint');
+const legendNotesEl = document.querySelector('.legend-notes');
+const seriesLegendEl = document.getElementById('series-legend');
+const quickEl = document.getElementById('quick');
+const quickInput = document.getElementById('quick-input');
+const quickList = document.getElementById('quick-list');
 
 // ---------- 图谱与物理 ----------
 const graph = buildGraph2d({ SERIES, MOVIES, CHARACTERS, seriesById });
@@ -287,7 +297,7 @@ function computeTargets() {
     });
     for (const n of graph.nodes) {
       if (!set.has(n.id) && n.id !== focusId) n.opacityTarget = 0;
-      n.scaleMul = n.id === focusId ? 1.5 : 1;
+      n.scaleMul = n.id === focusId ? STAR_CHAR_SCALE : 1;
     }
   } else if (mode === 'chain') {
     const ms = moviesOfSeries(movieById[focusId].series);
@@ -320,24 +330,73 @@ function computeTargets() {
       n.scaleMul = 1;
     }
   }
+  graph.setCardCap(mode === 'overview' ? Infinity : CARD_CAP_FOCUS);
+}
+
+// ---------- HUD / 模式化界面状态 ----------
+const HINT_OVERVIEW = '拖拽节点 · 空白平移 · 滚轮缩放 · 点击节点聚焦 · Ctrl+K 搜索';
+const HINT_FOCUS = '点击同一节点返回上层 · 点击其他节点继续探索 · Esc 返回总览 · Ctrl+K 搜索';
+
+const levelLabel = (l) => l.mode === 'character' ? charById[l.focusId].cn : movieById[l.focusId].cn;
+
+function sep() {
+  const s = document.createElement('span');
+  s.className = 'crumb-sep';
+  s.textContent = '›';
+  return s;
+}
+
+function crumbBtn(label, onClick) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'crumb';
+  b.textContent = label;
+  b.addEventListener('click', onClick);
+  return b;
+}
+
+/** 按 undoStack + 当前模式生成面包屑: 总览 › 角色 › 电影 */
+function buildBreadcrumb() {
+  const frag = document.createDocumentFragment();
+  frag.appendChild(crumbBtn('总览', enterOverview));
+  undoStack.forEach((l, i) => {
+    if (l.mode === 'overview') return;
+    frag.appendChild(sep());
+    frag.appendChild(crumbBtn(levelLabel(l), () => jumpTo(i)));
+  });
+  frag.appendChild(sep());
+  const cur = document.createElement('span');
+  cur.className = 'crumb-cur';
+  cur.textContent = levelLabel({ mode, focusId });
+  frag.appendChild(cur);
+  const meta = document.createElement('span');
+  meta.className = 'crumb-meta';
+  if (mode === 'character') {
+    meta.textContent = `星状网络 · ${moviesOfChar(focusId).length} 部出演`;
+  } else {
+    const s = seriesById[movieById[focusId].series];
+    meta.textContent = `${s.name}系列时间线 · ${moviesOfSeries(s.id).length} 部`;
+  }
+  frag.appendChild(meta);
+  focusChip.replaceChildren(frag);
+  focusChip.hidden = false;
 }
 
 function updateUI() {
   hudStats.textContent = `${MOVIES.length} 部电影 · ${SERIES.length} 个系列 · ${CHARACTERS.length} 位角色`;
-  if (mode === 'character') {
-    const c = charById[focusId];
-    focusChip.hidden = false;
-    focusChip.textContent = `${c.cn} · 出演星状网络 (${moviesOfChar(focusId).length} 部)`;
-    resetBtn.hidden = false;
-  } else if (mode === 'chain') {
-    const m = movieById[focusId];
-    focusChip.hidden = false;
-    focusChip.textContent = `${m.cn} · ${seriesById[m.series].name}系列时间线`;
-    resetBtn.hidden = false;
-  } else {
+  const inFocus = mode !== 'overview';
+  // 滑条只驱动总览力导向; 聚焦模式的图例注记/系列行让位给内容
+  settingsEl.hidden = inFocus;
+  legendNotesEl.hidden = inFocus;
+  seriesLegendEl.hidden = inFocus;
+  resetBtn.hidden = !inFocus;
+  hintEl.textContent = inFocus ? HINT_FOCUS : HINT_OVERVIEW;
+  if (!inFocus) {
     focusChip.hidden = true;
-    resetBtn.hidden = true;
+    focusChip.replaceChildren();
+    return;
   }
+  buildBreadcrumb();
 }
 
 // ---------- 视图适配 ----------
@@ -346,75 +405,99 @@ function panelW() {
   return p.classList.contains('open') ? p.clientWidth : 0;
 }
 
-function bboxOf(nodes) {
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  const ext = { w: 0, h: 0 };
-  for (const n of nodes) {
-    graph.extent(n, ext);
-    x0 = Math.min(x0, n.pos.x - ext.w / 2);
-    y0 = Math.min(y0, n.pos.y - ext.h / 2);
-    x1 = Math.max(x1, n.pos.x + ext.w / 2);
-    y1 = Math.max(y1, n.pos.y + ext.h / 2);
-  }
-  return { x0, y0, x1, y1 };
+/** 固定控件占用的屏幕矩形 (HUD / 参数卡 / 返回按钮 / 详情面板): 取景需要避让 */
+function chromeRects() {
+  const out = [];
+  const add = (el, m) => {
+    if (!el || el.hidden) return;
+    const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) return;
+    out.push({ x0: r.left - m, y0: r.top - m, x1: r.right + m, y1: r.bottom + m });
+  };
+  add(document.getElementById('hud'), 6);
+  add(settingsEl, 8);
+  add(resetBtn, 8);
+  const pw = panelW();
+  if (pw > 0) out.push({ x0: view.w - pw, y0: 0, x1: view.w, y1: view.h });
+  return out;
 }
 
-/** 详情面板打开时, 把聚焦内容的中心移到面板左侧可见区 */
-function shiftForPanel(s) {
-  return panelW() / (2 * s);
+/**
+ * 取景: 把一组世界坐标盒 (geoms: {x,y,w,h}) 适配进可见区 (面板左侧),
+ * 并逐盒避让固定控件 —— 有交叠就绕中心缩小 5%, 最多 14 次。
+ * 只检查真实节点盒, 不检查聚合包围盒: 星状环的包围盒四角本来就是空的。
+ */
+function fitClear(geoms, pad, dur = 0.9, maxS = Infinity) {
+  const W = view.w, H = view.h;
+  const availW = W - panelW() - 24;
+  const availH = H - 24;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const g of geoms) {
+    x0 = Math.min(x0, g.x - g.w / 2); y0 = Math.min(y0, g.y - g.h / 2);
+    x1 = Math.max(x1, g.x + g.w / 2); y1 = Math.max(y1, g.y + g.h / 2);
+  }
+  const bw = Math.max(x1 - x0, 1), bh = Math.max(y1 - y0, 1);
+  const wcx = (x0 + x1) / 2, wcy = (y0 + y1) / 2;
+  const cx = 12 + availW / 2, cy = H / 2;
+  let s = Math.min(maxS, view.clampS(Math.min(availW / (bw + pad * 2), availH / (bh + pad * 2))));
+  const chrome = chromeRects();
+  const hits = (sc) => {
+    for (const g of geoms) {
+      const sx = cx + (g.x - wcx) * sc, sy = cy + (g.y - wcy) * sc;
+      const bx0 = sx - g.w * sc / 2, by0 = sy - g.h * sc / 2;
+      const bx1 = sx + g.w * sc / 2, by1 = sy + g.h * sc / 2;
+      for (const c of chrome) {
+        if (bx0 < c.x1 && bx1 > c.x0 && by0 < c.y1 && by1 > c.y0) return true;
+      }
+    }
+    return false;
+  };
+  for (let k = 0; k < 14 && chrome.length && hits(s); k++) s *= 0.95;
+  view.focus(wcx - (cx - W / 2) / s, wcy - (cy - H / 2) / s, s, dur);
 }
 
 function fitCharacter() {
-  // 星状环 + 电影卡片实际包围盒
-  const ms = moviesOfChar(focusId);
+  // 星状环 + 中心角色盘, 用最终尺寸 (scaleMul) 预算
   const ext = { w: 0, h: 0 };
-  let x0 = -70, y0 = -90, x1 = 70, y1 = 90; // 中心角色盘 + 标签
-  for (const mv of ms) {
+  const cNode = graph.byId.get(focusId);
+  graph.extent(cNode, ext, true);
+  const geoms = [{ x: 0, y: 0, w: ext.w, h: ext.h }];
+  for (const mv of moviesOfChar(focusId)) {
     const n = graph.byId.get(mv.id);
-    graph.extent(n, ext);
-    x0 = Math.min(x0, n.target.x - ext.w / 2);
-    y0 = Math.min(y0, n.target.y - ext.h / 2);
-    x1 = Math.max(x1, n.target.x + ext.w / 2);
-    y1 = Math.max(y1, n.target.y + ext.h / 2);
+    graph.extent(n, ext, true);
+    geoms.push({ x: n.target.x, y: n.target.y, w: ext.w, h: ext.h });
   }
-  const availW = view.w - panelW();
-  view.fitBounds(x0, y0, x1, y1, 30, 0.9, availW);
-  view._tx += shiftForPanel(view._ts);
+  fitClear(geoms, 26, 0.9, FOCUS_MAX_S);
 }
 
 function fitChain() {
-  const ms = moviesOfSeries(movieById[focusId].series);
   const ext = { w: 0, h: 0 };
-  let x0 = Infinity, x1 = -Infinity;
-  for (const mv of ms) {
+  const geoms = moviesOfSeries(movieById[focusId].series).map((mv) => {
     const n = graph.byId.get(mv.id);
-    graph.extent(n, ext);
-    x0 = Math.min(x0, n.target.x - ext.w / 2);
-    x1 = Math.max(x1, n.target.x + ext.w / 2);
-  }
-  const availW = view.w - panelW();
-  view.fitBounds(x0, -ext.h - 30, x1, ext.h + 30, 40, 0.9, availW);
-  view._tx += shiftForPanel(view._ts);
+    graph.extent(n, ext, true);
+    return { x: n.target.x, y: n.target.y, w: ext.w, h: ext.h };
+  });
+  fitClear(geoms, 28, 0.9, FOCUS_MAX_S);
 }
 
 function fitOverview() {
+  const ext = { w: 0, h: 0 };
+  const geoms = [];
   if (layoutTarget) {
     // 滑行/复原途中: 按目标位置取景 (节点当前位置仍在过渡中)
-    const ext = { w: 0, h: 0 };
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (let i = 0; i < graph.nodes.length; i++) {
       graph.extent(graph.nodes[i], ext);
-      const t = layoutTarget[i];
-      x0 = Math.min(x0, t.x - ext.w / 2); y0 = Math.min(y0, t.y - ext.h / 2);
-      x1 = Math.max(x1, t.x + ext.w / 2); y1 = Math.max(y1, t.y + ext.h / 2);
+      geoms.push({ x: layoutTarget[i].x, y: layoutTarget[i].y, w: ext.w, h: ext.h });
     }
-    view.fitBounds(x0, y0, x1, y1, 40);
-    return;
+  } else {
+    let vis = graph.nodes.filter(n => n.opacityTarget > 0);
+    if (!vis.length) vis = graph.nodes; // 入场动画期间全部未浮现 -> 用全量位置取景
+    for (const n of vis) {
+      graph.extent(n, ext);
+      geoms.push({ x: n.pos.x, y: n.pos.y, w: ext.w, h: ext.h });
+    }
   }
-  let vis = graph.nodes.filter(n => n.opacityTarget > 0);
-  if (!vis.length) vis = graph.nodes; // 入场动画期间全部未浮现 -> 用全量位置取景
-  const b = bboxOf(vis);
-  view.fitBounds(b.x0, b.y0, b.x1, b.y1, 40);
+  fitClear(geoms, 40, 0.9);
 }
 
 // ---------- 模式切换 ----------
@@ -436,8 +519,8 @@ function enterCharacter(id, fromUndo = false) {
   setEdgesFor();
   graph.highlight(graph.byId.get(id), 'char');
   openCharacter(charById[id], { onMovieClick: enterChain });
+  updateUI();      // 先更新 HUD/控件可见性, 取景才能避让正确的控件
   fitCharacter();  // 面板已打开, 取景偏移到可见区
-  updateUI();
 }
 
 function enterChain(id, fromUndo = false) {
@@ -450,8 +533,8 @@ function enterChain(id, fromUndo = false) {
   setEdgesFor();
   graph.highlight(graph.byId.get(id), 'movie');
   openMovie(movieById[id], { onCharClick: enterCharacter });
-  fitChain();  // 面板已打开, 取景偏移到可见区
   updateUI();
+  fitChain();
 }
 
 /** 点击同一节点: 弹栈平滑返回上一层状态 */
@@ -460,6 +543,15 @@ function undoFocus() {
   if (!prev || prev.mode === 'overview') enterOverview();
   else if (prev.mode === 'character') enterCharacter(prev.focusId, true);
   else enterChain(prev.focusId, true);
+}
+
+/** 面包屑跳转: 直接回到 undoStack 的第 i 层 (截断其后的历史) */
+function jumpTo(stackIdx) {
+  const target = undoStack[stackIdx];
+  undoStack.length = stackIdx;
+  if (!target || target.mode === 'overview') enterOverview();
+  else if (target.mode === 'character') enterCharacter(target.focusId, true);
+  else enterChain(target.focusId, true);
 }
 
 function enterOverview() {
@@ -484,9 +576,9 @@ function enterOverview() {
     });
     overviewSnapshot = null;
   }
-  fitOverview();
   closePanel();
   updateUI();
+  fitOverview();
 }
 
 // ---------- 交互 ----------
@@ -650,7 +742,149 @@ canvas.addEventListener('wheel', (e) => {
   view.zoomAt(fx, fy, Math.exp(-e.deltaY * 0.0012));
 }, { passive: false });
 
+// ---------- 快速切换器 (Ctrl+K / "/") ----------
+const quickIndex = [
+  ...CHARACTERS.map(c => ({
+    kind: '角色', label: c.cn,
+    meta: c.alias && c.alias !== c.cn ? `${c.en} · ${c.alias}` : c.en,
+    keys: [c.cn, c.alias, c.en].filter(Boolean),
+    weight: moviesOfChar(c.id).length,
+    go: () => enterCharacter(c.id),
+  })),
+  ...MOVIES.map(m => ({
+    kind: '电影', label: m.cn,
+    meta: `${m.year} · ${seriesById[m.series].name}系列`,
+    keys: [m.cn, m.en],
+    weight: m.chars.length,
+    go: () => enterChain(m.id),
+  })),
+  ...SERIES.map(s => ({
+    kind: '系列', label: `${s.name}系列`,
+    meta: `${moviesOfSeries(s.id).length} 部电影`,
+    keys: [s.name, `${s.name}系列`],
+    weight: 10,
+    go: () => enterChain(moviesOfSeries(s.id)[0].id),
+  })),
+];
+
+/** 匹配分: 完全相同 > 前缀 > 包含 > 子序列; 不匹配 = 0 */
+function fuzzyScore(q, text) {
+  const s = text.toLowerCase(), t = q.toLowerCase();
+  if (s === t) return 100;
+  if (s.startsWith(t)) return 90 - Math.min(20, s.length - t.length);
+  const idx = s.indexOf(t);
+  if (idx >= 0) return 70 - Math.min(30, idx);
+  let i = 0;
+  for (const ch of s) { if (ch === t[i]) i++; if (i === t.length) break; }
+  return i === t.length ? 30 : 0;
+}
+
+function quickResults(q) {
+  q = q.trim();
+  if (!q) {
+    // 空查询: 角色 / 电影 / 系列各取权重最高的几条
+    const top = (kind, n) => quickIndex.filter(i => i.kind === kind)
+      .sort((a, b) => b.weight - a.weight).slice(0, n);
+    return [...top('角色', 3), ...top('电影', 3), ...top('系列', 2)];
+  }
+  return quickIndex
+    .map(it => ({ it, sc: Math.max(...it.keys.map(k => fuzzyScore(q, k))) }))
+    .filter(r => r.sc > 0)
+    .sort((a, b) => b.sc - a.sc || KIND_RANK[a.it.kind] - KIND_RANK[b.it.kind] || b.it.weight - a.it.weight)
+    .slice(0, 9)
+    .map(r => r.it);
+}
+
+let quickHits = [], quickSel = 0;
+const KIND_RANK = { '角色': 0, '电影': 1, '系列': 2 }; // 同分时: 角色 > 电影 > 系列
+
+function markQuickSel() {
+  [...quickList.children].forEach((li, i) => {
+    li.classList.toggle('sel', i === quickSel);
+    li.setAttribute('aria-selected', i === quickSel ? 'true' : 'false');
+    if (i === quickSel) li.scrollIntoView({ block: 'nearest' });
+  });
+}
+
+function renderQuick() {
+  quickHits = quickResults(quickInput.value);
+  if (quickSel >= quickHits.length) quickSel = 0;
+  if (!quickHits.length) {
+    const li = document.createElement('li');
+    li.className = 'q-empty';
+    li.textContent = '没有匹配的角色 / 电影 / 系列';
+    quickList.replaceChildren(li);
+    return;
+  }
+  quickList.replaceChildren(...quickHits.map((it, i) => {
+    const li = document.createElement('li');
+    li.className = 'q-item' + (i === quickSel ? ' sel' : '');
+    li.setAttribute('role', 'option');
+    li.setAttribute('aria-selected', i === quickSel ? 'true' : 'false');
+    const k = document.createElement('span'); k.className = 'q-kind'; k.textContent = it.kind;
+    const l = document.createElement('span'); l.className = 'q-label'; l.textContent = it.label;
+    const m = document.createElement('span'); m.className = 'q-meta'; m.textContent = it.meta;
+    li.append(k, l, m);
+    li.addEventListener('mousedown', (e) => { e.preventDefault(); chooseQuick(i); });
+    li.addEventListener('mousemove', () => { if (quickSel !== i) { quickSel = i; markQuickSel(); } });
+    return li;
+  }));
+}
+
+function openQuick() {
+  if (!quickEl.hidden) return;
+  quickEl.hidden = false;
+  quickInput.value = '';
+  quickSel = 0;
+  renderQuick();
+  quickInput.focus();
+}
+
+function closeQuick() {
+  quickEl.hidden = true;
+  quickInput.blur();
+}
+
+function chooseQuick(i) {
+  const it = quickHits[i];
+  if (!it) return;
+  closeQuick();
+  it.go();
+}
+
+quickInput.addEventListener('input', () => { quickSel = 0; renderQuick(); });
+quickEl.addEventListener('mousedown', (e) => { if (e.target === quickEl) closeQuick(); });
+
+// ---------- 系列配色行 (点色块 -> 该系列时间线) ----------
+for (const s of SERIES) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'sl-dot';
+  b.dataset.series = s.id;
+  b.title = `${s.name}系列`;
+  b.setAttribute('aria-label', `${s.name}系列 · 查看时间线`);
+  b.style.setProperty('--c', s.color);
+  seriesLegendEl.appendChild(b);
+}
+seriesLegendEl.addEventListener('click', (e) => {
+  const b = e.target.closest('.sl-dot');
+  if (!b) return;
+  const first = moviesOfSeries(b.dataset.series)[0];
+  if (first) enterChain(first.id);
+});
+
 window.addEventListener('keydown', (e) => {
+  if (!quickEl.hidden) {
+    if (e.key === 'Escape') { e.preventDefault(); closeQuick(); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); if (quickHits.length) { quickSel = (quickSel + 1) % quickHits.length; markQuickSel(); } }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); if (quickHits.length) { quickSel = (quickSel - 1 + quickHits.length) % quickHits.length; markQuickSel(); } }
+    else if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); chooseQuick(quickSel); }
+    return;
+  }
+  const tg = e.target;
+  const typing = tg && (tg.tagName === 'INPUT' || tg.tagName === 'TEXTAREA' || tg.isContentEditable);
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') { e.preventDefault(); openQuick(); return; }
+  if (e.key === '/' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); openQuick(); return; }
   if (e.key === 'Escape' && mode !== 'overview') enterOverview();
 });
 resetBtn.addEventListener('click', enterOverview);
@@ -854,7 +1088,7 @@ function run(now) {
   ctx.translate(vw / 2, vh / 2);
   ctx.scale(view.s, view.s);
   ctx.translate(-view.x, -view.y);
-  graph.draw(ctx, view, now / 1000, hoverNode);
+  graph.draw(ctx, view, now / 1000, hoverNode, hoverFocusSet);
 }
 
 function frame(now) {
@@ -869,14 +1103,52 @@ setInterval(() => {
 // ---------- 调试 / QA 钩子 ----------
 console.log('[MarvelCosmos] ready · mode=' + mode + ' · nodes=' + graph.nodes.length);
 
+/** 可见节点盒与固定控件矩形相交的数量 (QA: 应为 0) */
+function chromeOverlapCount() {
+  const ch = chromeRects();
+  const ext = { w: 0, h: 0 };
+  let count = 0;
+  for (const n of graph.nodes) {
+    if (n.opacity <= 0.02) continue;
+    graph.extent(n, ext);
+    const p = view.toScreen(n.pos.x, n.pos.y);
+    const hw = ext.w * view.s / 2, hh = ext.h * view.s / 2;
+    if (ch.some(c => p.x - hw < c.x1 && p.x + hw > c.x0 && p.y - hh < c.y1 && p.y + hh > c.y0)) count++;
+  }
+  return count;
+}
+
+/** 可见电影卡片的最大屏幕宽度 (px) */
+function maxCardWidth() {
+  const ext = { w: 0, h: 0 };
+  let w = 0;
+  for (const n of graph.nodes) {
+    if (n.role !== 'movie' || n.opacity <= 0.02) continue;
+    graph.extent(n, ext);
+    w = Math.max(w, ext.w * view.s);
+  }
+  return Math.round(w);
+}
+
 window.__app = {
   getMode: () => mode,
   getFocus: () => focusId,
   _sim: sim,
   _graph: graph,
+  _view: view,
   enterCharacter,
   enterChain,
   enterOverview,
+  jumpTo,
+  openQuick,
+  closeQuick,
+  quick: () => ({
+    open: !quickEl.hidden,
+    sel: quickSel,
+    hits: quickHits.map(h => `${h.kind}:${h.label}`),
+    list: [...quickList.children].map(li => li.textContent),
+  }),
+  search: (q) => quickResults(q).map(it => `${it.kind}:${it.label}`),
   /** 节点 id -> 屏幕坐标 */
   projectNode: (id) => {
     const n = graph.byId.get(id);
@@ -919,6 +1191,9 @@ window.__app = {
         ? graph.nodes.filter(n => !hoverFocusSet.has(n.id)).slice(0, 4).map(n => +n.drawDim.toFixed(2))
         : [],
       panelText: (document.querySelector('.p-inner')?.innerText || '').slice(0, 120),
+      labels: graph.labelCount(),
+      cardMax: maxCardWidth(),
+      chromeOverlaps: chromeOverlapCount(),
       frames,
       dtSum: Math.round(dtSum * 100) / 100,
       errors: window.__errs.slice(),

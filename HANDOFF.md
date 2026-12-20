@@ -116,6 +116,43 @@ python -m http.server 8787   # 浏览器调试 (http://localhost:8787/index.html
 - 图片资源：`assets/chars/*_hero.jpg` 与头像逐字节相同，已删除；data.js 不再有
   `hero` 字段，面板直接用 `c.img`（320px 头像）。
 
+### 5. 界面 / 导航 (UI 评审轮, 2026-12-20)
+- **取景避让固定控件** `fitClear(geoms, pad, dur, maxS)` (app.js): 传入每个可见节点的世界盒
+  `{x,y,w,h}` (焦点模式用 target + `graph.extent(n, ext, true)` 最终尺寸), 先按包围盒算 s,
+  再逐盒检查是否与 `chromeRects()` (HUD / 参数卡 / 返回按钮 / 面板) 相交 → 绕中心 ×0.95
+  缩小, 最多 14 次。只查真实节点盒, 不查聚合包围盒 (星环四角是空的, 查 bbox 会白缩 30%)。
+  三处取景 (fitCharacter / fitChain / fitOverview) 都走它; 聚焦模式 `maxS = FOCUS_MAX_S = 1.35`。
+  PITFALL: `updateUI()` 必须先于 fit 调用 (面包屑宽度、settings 显隐决定 chrome 矩形)。
+- **聚焦模式卡片封顶** `CARD_CAP_FOCUS = 1.15` → `graph.setCardCap(cap)`; `cardSf(n, final)`
+  统一用于 drawMovie / extent / pick。`STAR_CHAR_SCALE = 1.75` 聚焦角色放大 (星状模式主角)。
+- **光晕绘制顺序**: `drawHighlight` 在节点循环之前 (光晕在下, 不洗头像/标签); 0 级标签
+  (聚焦/悬停) 下移 `LABEL_GAP + 7px` 让开外圈光环。电影光晕半径 `max(w,h)*0.6 + h*0.9`
+  (原 1.35*max 贴屏幕边会被裁)。
+- **标签分级避让** `planLabels` (graph2d.js): 屏幕像素空间贪心 —— 0 级 聚焦/悬停节点, 1 级
+  悬停邻居 (来自 app 传入的 hoverFocusSet), 2 级其余按 sizeFactor 降序; 1/2 级与电影卡片、
+  已放标签、其他角色圆盘 AABB 相交即弃; 标签 alpha = n.drawDim (悬停暗化时同步变淡)。
+  字号 11px 屏幕恒定, `labelW` 建图时按 11px 量好缓存。不再用 `view.s > 0.65` 悬崖阈值。
+- **环色语义**: 角色头像环色 = `debutRingColor()` 首次登场系列色 (fallback #8a93b8), 替代
+  原 `RING_COLORS[i % 8]` 装饰色; 图例注记 + 14 个系列色块 (`#series-legend`, 点击 →
+  `enterChain(该系列首部)`), 只在总览显示。
+- **面包屑** `#focus-chip` 改为 `<nav>`: `总览 › 角色 › 电影` 每级 `.crumb` 按钮 (`jumpTo(stackIdx)`
+  截断 undoStack), 当前层 `.crumb-cur` + `.crumb-meta` 数量。总览清空 `replaceChildren()` +
+  `hidden`; CSS 必须有 `#focus-chip[hidden]{display:none}` (ID 规则压过 UA `[hidden]`)。
+- **快速切换器** `#quick` (Ctrl+K / `/`): `quickIndex` = 角色 (cn/alias/en) + 电影 + 系列,
+  `fuzzyScore` 完全>前缀>包含>子序列, 空查询给 3 角色 + 3 电影 + 2 系列; ↑↓/Enter/Esc,
+  Enter 判断 `!e.isComposing && keyCode!==229`; 打开时 canvas 快捷键让位 (Escape 只关面板)。
+  QA: `__app.search(q)` / `__app.quick()` / `openQuick()` / `closeQuick()`。
+- **模式化 HUD** `updateUI()`: 聚焦模式隐藏 `#settings`/`.legend-notes`/`#series-legend`, 显示
+  面包屑 + `#reset`; `#hint` 文案按模式切换 (总览/聚焦两套), CSS `max-width: calc(50vw - 120px)`
+  + ellipsis 保证最小窗口 (1080) 下不与居中按钮相撞 (实测 hint 右缘 436 < 按钮左缘 481)。
+- **QA 新字段** `stats()` 增加 `labels` (已放标签数)、`cardMax` (最大卡片屏幕宽 px)、
+  `chromeOverlaps` (可见节点盒∩控件矩形数量, 应恒为 0)。`minClear` 仍按 n.radius 算, 聚焦模式
+  半径未按 cap 缩, 与视觉无关 —— 焦点模式找视觉重叠用 AABB 探针 (见验证记录)。
+- 三窗口实测 (1500×940 / 1440×900 / 1080×680): 三模式 chromeOverlaps 全 0; tony 星状
+  s=1.35/1.22/0.75, cardMax 258/233/143 (旧: 363px@1.39); overview 标签 23/21/14 个无重叠
+  (旧: 43 个互相叠字 / 1080 下一个不显示); 悬停 1 跳邻居高亮 + 其余 0.15 正常; 滑条
+  16→30→复位 minClear 30→16 收敛; 拖拽/同节点 undo (maxPosDelta 0) / Esc 全部通过。
+
 ## 五、验证与 QA
 
 - 调试钩子：`window.__app.stats()` 返回 `{bbox, minClear, budget:{intro,solve,job,target,drag,relax}, view, mode, focus}`；

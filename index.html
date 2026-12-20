@@ -20,7 +20,12 @@
       <span><i class="box"></i>电影</span>
       <span><i class="ln"></i>系列时间线</span>
     </div>
-    <div id="focus-chip" hidden></div>
+    <div class="legend legend-notes">
+      <span>大小 = 关联数量</span>
+      <span>描边 / 环色 = 所属系列</span>
+    </div>
+    <div id="series-legend" role="group" aria-label="系列配色 · 点击查看时间线"><span class="sl-label">系列</span></div>
+    <nav id="focus-chip" hidden aria-label="当前路径"></nav>
   </div>
 
   <div id="settings">
@@ -31,7 +36,7 @@
     <div class="s-row"><label for="sl-center">向心力</label><input type="range" id="sl-center"><span class="s-val" id="v-center"></span></div>
   </div>
 
-  <div id="hint">拖拽节点 · 拖拽空白平移 · 滚轮缩放 · 点击节点聚焦 · 点击同一节点返回 · Esc 返回总览</div>
+  <div id="hint"></div>
 
   <button id="reset" hidden>↩ 返回总览</button>
 
@@ -41,6 +46,14 @@
     <div class="p-inner"></div>
     <button id="panel-close" title="关闭">✕</button>
   </aside>
+
+  <div id="quick" hidden>
+    <div class="q-box" role="dialog" aria-label="快速搜索">
+      <input id="quick-input" type="text" placeholder="搜索角色 / 电影 / 系列…" autocomplete="off" spellcheck="false" aria-controls="quick-list">
+      <ul id="quick-list" role="listbox"></ul>
+      <div class="q-foot"><span>↑↓ 选择</span><span>Enter 进入</span><span>Esc 关闭</span></div>
+    </div>
+  </div>
 
   <script type="module" src="./js/app.js"></script>
 </body>

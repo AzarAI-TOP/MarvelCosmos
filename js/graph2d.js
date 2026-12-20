@@ -4,12 +4,18 @@
 // 优化: 头像盘一次性预渲染为离屏 canvas, 每帧仅 drawImage
 // ============================================================
 
-const RING_COLORS = ["#7aa2f7", "#bb9af7", "#7dcfff", "#73daca", "#9ece6a", "#e0af68", "#ff9e64", "#f7768e"];
 const CHAR_R = 15;          // 角色头像盘基准半径 (px, scale=1)
 const BOX_H = 30;           // 电影盒基准高度
 const BOX_R = 8;            // 圆角
 const BOX_PAD_X = 14;       // 盒内文字左右留白
+const LABEL_PX = 11;        // 角色名标签字号 (屏幕像素恒定)
+const LABEL_GAP = 5;        // 头像盘下缘到标签顶部的间距 (屏幕像素)
+const LABEL_LINE = 14;      // 标签占位高度 (屏幕像素)
+const LABEL_COLORS = ["#c0caf5", "#a9b1d6", "#7c85b3"]; // 聚焦/悬停 · 悬停邻居 · 避让后的其余
 const FONT_FAMILY = '"Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif';
+const FALLBACK_RING = "#8a93b8"; // 无出演记录时的中性环色
+
+let cardCap = Infinity;     // 电影卡片尺寸系数上限 (聚焦模式压低, 卡片不喧宾夺主)
 
 const _fontCache = new Map();
 
@@ -70,20 +76,35 @@ function makeAvatar(name, imgSrc, ringColor) {
   return c;
 }
 
+/** 角色首次登场系列的配色 (缺失时为中性色) */
+function debutRingColor(cid, MOVIES, seriesById) {
+  let first = null;
+  for (const m of MOVIES) {
+    if (!m.chars.includes(cid)) continue;
+    if (!first || m.year < first.year) first = m;
+  }
+  return first ? seriesById[first.series].color : FALLBACK_RING;
+}
+
 // ============================================================
 export function buildGraph2d(data) {
-  const { CHARACTERS, MOVIES, seriesById } = data;
+  const { MOVIES, CHARACTERS, seriesById } = data;
   const nodes = [];
   const byId = new Map();
 
-  // ---- 角色 ----
-  CHARACTERS.forEach((c, i) => {
-    const ringCol = RING_COLORS[i % RING_COLORS.length];
+  const mctx = document.createElement("canvas").getContext("2d");
+
+  // ---- 角色 (环色 = 首次登场系列配色, 与电影描边同一套语义) ----
+  CHARACTERS.forEach((c) => {
+    const ringCol = debutRingColor(c.id, MOVIES, seriesById);
+    mctx.font = `500 ${LABEL_PX}px ${FONT_FAMILY}`;
     nodes.push({
       id: c.id, role: "char", data: c,
       avatar: makeAvatar(c.cn, c.img, ringCol),
+      ringColor: ringCol,
       baseR: CHAR_R,
       label: c.cn,
+      labelW: Math.ceil(mctx.measureText(c.cn).width),
       pos: { x: 0, y: 0, z: 0 },
       vel: { x: 0, y: 0, z: 0 },
       target: { x: 0, y: 0 },
@@ -96,9 +117,8 @@ export function buildGraph2d(data) {
 
   // ---- 电影 (圆角矩形 + 片名) ----
   MOVIES.forEach((m) => {
-    const probe = document.createElement("canvas").getContext("2d");
-    probe.font = `500 13px ${FONT_FAMILY}`;
-    const w0 = Math.max(58, Math.ceil(probe.measureText(m.cn).width) + BOX_PAD_X * 2);
+    mctx.font = `500 13px ${FONT_FAMILY}`;
+    const w0 = Math.max(58, Math.ceil(mctx.measureText(m.cn).width) + BOX_PAD_X * 2);
     nodes.push({
       id: m.id, role: "movie", data: m,
       w0, h0: BOX_H,
@@ -119,10 +139,17 @@ export function buildGraph2d(data) {
   let charPairs = [];
   let seriesAlpha = 1, charAlpha = 1;
   let focused = null, focusedKind = null;
+  let labelCount = 0;
 
-  function nodeW(n) { return n.role === "char" ? 0 : n.w0; }
-  function nodeH(n) { return n.role === "char" ? 0 : n.h0; }
-  function nodeR(n) { return n.baseR * (n.sizeFactor || 1) * n.scaleCur; }
+  // ---- 尺寸: 卡片受上限约束 (聚焦模式), final 取目标倍数 (取景用) ----
+  function cardSf(n, final) {
+    const mul = final ? (n.scaleMul || 1) : n.scaleCur;
+    return Math.min((n.sizeFactor || 1) * mul, cardCap);
+  }
+  function charR(n, final) {
+    const mul = final ? (n.scaleMul || 1) : n.scaleCur;
+    return n.baseR * (n.sizeFactor || 1) * mul;
+  }
 
   function drawEdgesPer(ctx, pairs, width, alpha, view) {
     if (!pairs.length || alpha <= 0.01) return;
@@ -141,7 +168,7 @@ export function buildGraph2d(data) {
   }
 
   function drawMovie(ctx, n, t, view, hoverNode) {
-    const sf = (n.sizeFactor || 1) * n.scaleCur;
+    const sf = cardSf(n);
     const w = n.w0 * sf, h = n.h0 * sf;
     const x = n.pos.x, y = n.pos.y;
     const isFocused = focused === n;
@@ -180,7 +207,7 @@ export function buildGraph2d(data) {
   }
 
   function drawChar(ctx, n, view, hoverNode) {
-    const r = nodeR(n);
+    const r = charR(n);
     const isHover = hoverNode === n && focused !== n;
     ctx.globalAlpha = n.drawDim;
     ctx.drawImage(n.avatar, n.pos.x - r, n.pos.y - r, r * 2, r * 2);
@@ -191,29 +218,19 @@ export function buildGraph2d(data) {
       ctx.arc(n.pos.x, n.pos.y, r + 4, 0, Math.PI * 2);
       ctx.stroke();
     }
-
-    // 名字标签: 放大/聚焦/悬停时显示, 字号屏幕恒定 (Obsidian 风格)
-    const showLabel = focused === n || hoverNode === n || view.s > 0.65;
-    if (showLabel) {
-      ctx.font = `500 ${11 / view.s}px ${FONT_FAMILY}`;
-      ctx.fillStyle = focused === n ? "#a9b1d6" : "#565f89";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "top";
-      ctx.fillText(n.label, n.pos.x, n.pos.y + r + 5 / view.s);
-    }
     ctx.globalAlpha = 1;
   }
 
+  /** 聚焦光晕/呼吸边框: 画在节点之下, 只在外圈可见 (不洗头像、不盖标签) */
   function drawHighlight(ctx, t) {
     if (!focused || focused.drawDim <= 0.02) return;
     const pulse = 0.55 + 0.45 * Math.sin(t * 4.2);
     const x = focused.pos.x, y = focused.pos.y;
 
     if (focusedKind === "char") {
-      const r = nodeR(focused);
-      // 光晕 (外扩更远)
-      const g = ctx.createRadialGradient(x, y, r * 0.4, x, y, r * 2.9);
-      g.addColorStop(0, "rgba(122,162,247,0.62)");
+      const r = charR(focused);
+      const g = ctx.createRadialGradient(x, y, r * 0.85, x, y, r * 2.9);
+      g.addColorStop(0, "rgba(122,162,247,0.55)");
       g.addColorStop(0.4, "rgba(122,162,247,0.3)");
       g.addColorStop(1, "rgba(122,162,247,0)");
       ctx.fillStyle = g;
@@ -224,18 +241,19 @@ export function buildGraph2d(data) {
       ctx.strokeStyle = `rgba(122,162,247,${0.7 + pulse * 0.3})`;
       ctx.lineWidth = 3.2;
       ctx.beginPath();
-      ctx.arc(x, y, r + 5 + pulse * 2.5, 0, Math.PI * 2);
+      ctx.arc(x, y, r + 6 + pulse * 2.5, 0, Math.PI * 2);
       ctx.stroke();
     } else {
-      const sf = (focused.sizeFactor || 1) * focused.scaleCur;
+      const sf = cardSf(focused);
       const w = focused.w0 * sf, h = focused.h0 * sf;
-      const g = ctx.createRadialGradient(x, y, 4, x, y, Math.max(w, h) * 1.35);
-      g.addColorStop(0, "rgba(192,202,245,0.5)");
-      g.addColorStop(0.5, "rgba(192,202,245,0.22)");
+      const hr = Math.max(w, h) * 0.6 + h * 0.9;
+      const g = ctx.createRadialGradient(x, y, 4, x, y, hr);
+      g.addColorStop(0, "rgba(192,202,245,0.42)");
+      g.addColorStop(0.5, "rgba(192,202,245,0.2)");
       g.addColorStop(1, "rgba(192,202,245,0)");
       ctx.fillStyle = g;
       ctx.beginPath();
-      ctx.arc(x, y, Math.max(w, h) * 1.35, 0, Math.PI * 2);
+      ctx.arc(x, y, hr, 0, Math.PI * 2);
       ctx.fill();
       // 呼吸边框
       ctx.strokeStyle = focused.seriesColor;
@@ -247,16 +265,90 @@ export function buildGraph2d(data) {
     }
   }
 
+  /**
+   * 标签分级 + 避让 (屏幕像素空间):
+   *   0 级 聚焦/悬停节点   1 级 悬停邻居   2 级 其余 (按连接度贪心放置, 碰撞即弃)
+   * 2 级标签不得压在电影卡片 / 已放标签 / 其他角色圆盘上; 宁缺毋滥。
+   */
+  function planLabels(view, hoverNode, hoverSet) {
+    const out = [];
+    const W = view.w, H = view.h;
+    const sx = (wx) => (wx - view.x) * view.s + W / 2;
+    const sy = (wy) => (wy - view.y) * view.s + H / 2;
+    const inter = (a, b) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+
+    const cards = [];
+    const discs = new Map();
+    for (const n of nodes) {
+      if (n.opacity <= 0.02) continue;
+      if (n.role === "movie") {
+        const sf = cardSf(n);
+        const px = sx(n.pos.x), py = sy(n.pos.y);
+        const hw = n.w0 * sf * view.s / 2, hh = n.h0 * sf * view.s / 2;
+        cards.push({ x0: px - hw, y0: py - hh, x1: px + hw, y1: py + hh });
+      } else {
+        const r = charR(n) * view.s;
+        const px = sx(n.pos.x), py = sy(n.pos.y);
+        discs.set(n.id, { x0: px - r, y0: py - r, x1: px + r, y1: py + r });
+      }
+    }
+
+    const tierOf = (n) => (n === focused || n === hoverNode) ? 0
+      : (hoverSet && hoverSet.has(n.id)) ? 1 : 2;
+    const chars = nodes.filter(n => n.role === "char" && n.opacity > 0.02);
+    chars.sort((a, b) => tierOf(a) - tierOf(b) || (b.sizeFactor || 1) - (a.sizeFactor || 1));
+
+    const placed = [];
+    for (const n of chars) {
+      const t = tierOf(n);
+      const r = charR(n) * view.s;
+      // 0 级标签再让开外圈光环 (r + 6~10px), 避免被光环/悬停环穿过
+      const gap = t === 0 ? LABEL_GAP + 7 : LABEL_GAP;
+      const px = sx(n.pos.x), py = sy(n.pos.y) + r + gap;
+      const w = n.labelW || 40;
+      const box = { x0: px - w / 2 - 3, x1: px + w / 2 + 3, y0: py - 2, y1: py + LABEL_LINE };
+      if (t > 0) {
+        if (box.x1 < 0 || box.x0 > W || box.y1 < 0 || box.y0 > H) continue;
+        let clash = cards.some(c => inter(c, box)) || placed.some(p => inter(p, box));
+        if (!clash) {
+          for (const [id, d] of discs) {
+            if (id !== n.id && inter(d, box)) { clash = true; break; }
+          }
+        }
+        if (clash) continue;
+      }
+      placed.push(box);
+      out.push({ n, x: n.pos.x, y: n.pos.y + charR(n) + gap / view.s, alpha: n.drawDim, tier: t });
+    }
+    return out;
+  }
+
+  function drawLabels(ctx, view, list) {
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    for (const it of list) {
+      if (it.alpha <= 0.02) continue;
+      ctx.globalAlpha = it.alpha;
+      ctx.fillStyle = LABEL_COLORS[it.tier];
+      ctx.font = `${it.tier === 0 ? 600 : 500} ${LABEL_PX / view.s}px ${FONT_FAMILY}`;
+      ctx.fillText(it.n.label, it.x, it.y);
+    }
+    ctx.globalAlpha = 1;
+  }
+
   return {
     nodes,
     byId,
 
     setSeriesPairs(pairs) { seriesPairs = pairs; },
     setCharPairs(pairs) { charPairs = pairs; },
+    /** 聚焦模式压低卡片尺寸 (cap = Infinity 恢复) */
+    setCardCap(cap) { cardCap = cap; },
 
     highlight(node, kind) { focused = node; focusedKind = kind; },
     clearHighlight() { focused = null; focusedKind = null; },
     isFocused(node) { return focused === node; },
+    labelCount: () => labelCount,
 
     /** 聚焦模式下节点向目标缓动 */
     ease(dt) {
@@ -292,13 +384,14 @@ export function buildGraph2d(data) {
     /** 连线切换后重置淡入 */
     fadeInEdges() { seriesAlpha = 0; charAlpha = 0; },
 
-    /** 节点世界包围盒尺寸 (适配视图用) */
-    extent(n, out) {
+    /** 节点世界包围盒尺寸; final=true 取目标倍数 (聚焦取景用) */
+    extent(n, out, final = false) {
       if (n.role === "char") {
-        const r = nodeR(n);
-        out.w = r * 2; out.h = r * 2 + 16; // 含标签
+        const r = charR(n, final);
+        out.w = Math.max(r * 2, n.labelW || 0);
+        out.h = r * 2 + 16; // 含标签
       } else {
-        const sf = (n.sizeFactor || 1) * n.scaleCur;
+        const sf = cardSf(n, final);
         out.w = n.w0 * sf; out.h = n.h0 * sf;
       }
       return out;
@@ -310,11 +403,11 @@ export function buildGraph2d(data) {
       for (const n of nodes) {
         if (n.opacity <= 0.02) continue;
         if (n.role === "char") {
-          const r = nodeR(n) + 4;
+          const r = charR(n) + 4;
           const dx = n.pos.x - wx, dy = n.pos.y - wy;
           if (dx * dx + dy * dy < r * r) { best = n; }
         } else {
-          const sf = (n.sizeFactor || 1) * n.scaleCur;
+          const sf = cardSf(n);
           const w = n.w0 * sf / 2 + 4, h = n.h0 * sf / 2 + 4;
           if (Math.abs(n.pos.x - wx) < w && Math.abs(n.pos.y - wy) < h) { best = n; }
         }
@@ -323,9 +416,10 @@ export function buildGraph2d(data) {
     },
 
     /** 渲染一帧 (调用前 ctx 已按 view 变换) */
-    draw(ctx, view, t, hoverNode) {
+    draw(ctx, view, t, hoverNode, hoverSet) {
       drawEdgesPer(ctx, charPairs, 1.0, charAlpha, view);
       drawEdgesPer(ctx, seriesPairs, 1.4, seriesAlpha, view);
+      drawHighlight(ctx, t);   // 光晕在节点之下
       for (const n of nodes) {
         if (n.opacity <= 0.02) continue;
         if (n.role === "char") drawChar(ctx, n, view, hoverNode);
@@ -334,7 +428,9 @@ export function buildGraph2d(data) {
         if (n.opacity <= 0.02) continue;
         if (n.role === "movie") drawMovie(ctx, n, t, view, hoverNode);
       }
-      drawHighlight(ctx, t);
+      const labels = planLabels(view, hoverNode, hoverSet);
+      labelCount = labels.length;
+      drawLabels(ctx, view, labels);
     },
   };
 }

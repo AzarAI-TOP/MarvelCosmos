@@ -48,14 +48,6 @@ export class View {
     this.tween = { t: 0, dur, fx: this.x, fy: this.y, fs: this.s };
   }
 
-  /** 适配世界包围盒 (带 padding), 平滑过渡; availW = 可用宽度 (默认整窗) */
-  fitBounds(x0, y0, x1, y1, pad = 0, dur = 0.9, availW = this.w) {
-    const bw = Math.max(x1 - x0, 1);
-    const bh = Math.max(y1 - y0, 1);
-    const s = this.clampS(Math.min(availW / (bw + pad * 2), this.h / (bh + pad * 2)));
-    this.focus((x0 + x1) / 2, (y0 + y1) / 2, s, dur);
-  }
-
   /** 以屏幕上某点为锚缩放 (滚轮) */
   zoomAt(sx, sy, factor) {
     if (!Number.isFinite(sx) || !Number.isFinite(sy) || !Number.isFinite(factor)) return;
