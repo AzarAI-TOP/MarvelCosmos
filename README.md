@@ -88,3 +88,7 @@ marvel-cosmos/
 - [x] 快速切换器 (Ctrl+K 搜索角色 / 电影 / 系列)
 - [ ] 打包发布 (electron-builder)
 - [ ] 更多电影与剧集 (Disney+ 剧集系列)
+
+## 许可
+
+代码以 [MIT License](LICENSE) 发布（© 2026 AzarAI）。`assets/` 下的角色照片与电影封面来自公开来源，版权归原作者，不随 MIT 许可授权，仅供个人学习娱乐使用。
