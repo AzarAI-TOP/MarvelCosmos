@@ -1,7 +1,4 @@
-# MarvelCosmos 项目交接文档（Agent-Coder）
-
-> 本文件由 default profile 编写、2026-12-19 交接；同日 review 后同步更新。
-> 再动代码前请先读本文件与技能 `threejs-electron-apps`（已同步到本 profile 的 skills）。
+# MarvelCosmos 工程笔记
 
 ## 一、项目是什么
 
@@ -169,14 +166,7 @@ python -m http.server 8787   # 浏览器调试 (http://localhost:8787/index.html
   合成 PointerEvent 需 pointerId≠1 且 isPrimary:false；新开 browser session 的窗口
   可能被节流（rAF 几乎不跑、帧数极低）→ 计时类 QA 用默认 session。
 
-## 六、Git 状态
-
-仓库干净。最新提交见 `git log -1`（本次 review：滑条求解连续化 + 滑行收敛修复 +
-悬停/指针/主循环修复 + 资源去重）。关键里程碑：`81f36d8` 2D 重写 →
-`d3058a0` 五问题批量 → `0cd402a` 确定性求解 → `d7cc238` 滑行无覆盖 →
-`036c903` 拖拽丝滑化 → 本次 review 修复。
-
-## 七、用户偏好（重要）
+## 六、用户偏好（重要）
 
 - 交互参数改动必须**立即可见、滑回即回**（反感"拉大后拉回无效"；不要求像素级一致）。
 - 每轮改动后**重启应用让他实际试用**（"让我试用一下"），以 Obsidian 交互体验为参照。
