@@ -255,5 +255,112 @@
   "src": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d5/Hugh_Jackman_as_Wolverine.png/330px-Hugh_Jackman_as_Wolverine.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
   "thumb": true,
   "hero": true
+ },
+ "doom": {
+  "status": "ok",
+  "title": "Doctor Doom"
+ },
+ "reed": {
+  "status": "ok",
+  "title": "Mister Fantastic"
+ },
+ "sue": {
+  "status": "ok",
+  "title": "Invisible Woman"
+ },
+ "johnny": {
+  "status": "ok",
+  "title": "Human Torch"
+ },
+ "ben": {
+  "status": "ok",
+  "title": "Thing (Marvel Comics)"
+ },
+ "xavier": {
+  "status": "ok",
+  "title": "Charles Xavier (film character)"
+ },
+ "magneto": {
+  "status": "ok",
+  "title": "Magneto (film character)"
+ },
+ "cyclops": {
+  "status": "ok",
+  "title": "Cyclops (Marvel Comics)"
+ },
+ "beast": {
+  "status": "ok",
+  "title": "Hank McCoy (film character)"
+ },
+ "nightcrawler": {
+  "status": "ok",
+  "title": "Nightcrawler (character)"
+ },
+ "mystique": {
+  "status": "ok",
+  "title": "Mystique (film character)"
+ },
+ "gambit": {
+  "status": "ok",
+  "title": "Gambit (X-Men '97 character)"
+ },
+ "yelena": {
+  "status": "ok",
+  "title": "Yelena Belova (Marvel Cinematic Universe)"
+ },
+ "johnwalker": {
+  "status": "ok",
+  "title": "John Walker (Marvel Cinematic Universe)"
+ },
+ "alexei": {
+  "status": "ok",
+  "title": "Red Guardian"
+ },
+ "ghost": {
+  "status": "ok",
+  "title": "Ghost (Marvel Comics)"
+ },
+ "sentry": {
+  "status": "ok",
+  "title": "Sentry (Robert Reynolds)"
+ },
+ "namor": {
+  "status": "ok",
+  "title": "Namor the Sub-Mariner (Special:FilePath)"
+ },
+ "namora": {
+  "status": "ok",
+  "title": "Namora"
+ },
+ "attuma": {
+  "status": "no-thumb"
+ },
+ "mbaku": {
+  "status": "ok",
+  "title": "Man-Ape"
+ },
+ "cassie": {
+  "status": "ok",
+  "title": "Cassie Lang"
+ },
+ "joaquin": {
+  "status": "ok",
+  "title": "Falcon (Joaquin Torres)"
+ },
+ "kate": {
+  "status": "ok",
+  "title": "Kate Bishop (Marvel Cinematic Universe)"
+ },
+ "kamala": {
+  "status": "ok",
+  "title": "Kamala Khan (Marvel Cinematic Universe)"
+ },
+ "peggy": {
+  "status": "ok",
+  "title": "Peggy Carter (Marvel Cinematic Universe)"
+ },
+ "mobius": {
+  "status": "ok",
+  "title": "Mobius M. Mobius"
  }
 }

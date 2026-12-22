@@ -56,8 +56,15 @@ data_js = (ROOT / "js" / "data.js").read_text(encoding="utf-8")
 movies = re.findall(r'\{ id: "(\w+)", series: "(\w+)", cn: "([^"]+)", en: "', data_js)
 
 manifest = {}
-ok = 0
+mp = OUT / "manifest.json"
+if mp.exists():
+    manifest = json.loads(mp.read_text(encoding="utf-8"))
+ok = total = 0
 for mid, series, cn in movies:
+    total += 1
+    f1 = OUT / f"{mid}.jpg"
+    if f1.exists() and f1.stat().st_size > 1000:
+        continue  # 已有封面: 保留原文件与 manifest 记录 (可断点续跑, 不覆盖旧图)
     kw_ok = None
     for kw in (f"{cn} 原声", f"{cn} 电影", cn):
         try:
@@ -78,7 +85,7 @@ for mid, series, cn in movies:
         # 取较大分辨率: @672w_378h_1c.webp 替换默认
         big = re.sub(r"@\d+w_\d+h.*?\.(jpg|png)", "@672w_378h_1c.webp", pic)
         data = get(big, "https://www.bilibili.com")
-        (OUT / f"{mid}.jpg").write_bytes(data)
+        f1.write_bytes(data)
         manifest[mid] = {"keyword": kw, "pic": pic, "file": f"{mid}.jpg", "bytes": len(data)}
         ok += 1
         print(f"OK   {mid} {cn} <- {kw}", flush=True)
@@ -86,5 +93,5 @@ for mid, series, cn in movies:
         print(f"DL-ERR {mid}: {e}", flush=True)
     time.sleep(0.5)
 
-(OUT / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
-print(f"\nDONE ok={ok}/{len(movies)} -> {OUT}", flush=True)
+mp.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+print(f"\nDONE fetched={ok} total={total} -> {OUT}", flush=True)

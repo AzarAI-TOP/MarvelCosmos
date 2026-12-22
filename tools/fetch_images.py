@@ -56,6 +56,40 @@ CHARS = {
     "ikaris": ["Ikaris (Marvel Cinematic Universe)", "Ikaris"],
     "deadpool": ["Deadpool (film character)", "Deadpool"],
     "wolverine": ["Logan (film character)", "Wolverine (character)"],
+    # ---- 复仇者联盟5：毁灭之日 (2026) ----
+    "doom": ["Doctor Doom"],
+    "reed": ["Mister Fantastic"],
+    "sue": ["Invisible Woman"],
+    "johnny": ["Human Torch"],
+    "ben": ["Thing (Marvel Comics)", "Ben Grimm"],
+    "xavier": ["Charles Xavier (film character)", "Professor X"],
+    "magneto": ["Magneto (film character)", "Magneto (Marvel Comics)"],
+    "cyclops": ["Cyclops (Marvel Comics)"],
+    "beast": ["Hank McCoy (film character)", "Beast (Marvel Comics)"],
+    "nightcrawler": ["Nightcrawler (character)"],
+    "mystique": ["Mystique (film character)", "Mystique (character)"],
+    "gambit": ["Gambit (X-Men '97 character)", "Gambit (Marvel Comics)"],
+    "yelena": ["Yelena Belova (Marvel Cinematic Universe)", "Yelena Belova"],
+    "johnwalker": ["John Walker (Marvel Cinematic Universe)", "U.S. Agent"],
+    "alexei": ["Red Guardian"],
+    "ghost": ["Ghost (Marvel Comics)"],
+    "sentry": ["Sentry (Robert Reynolds)", "Sentry (Marvel Comics)"],
+    "namor": ["Namor (Marvel Cinematic Universe)", "Namor"],
+    "namora": ["Namora (Marvel Cinematic Universe)", "Namora"],
+    "attuma": ["Attuma (Marvel Cinematic Universe)", "Attuma"],
+    "mbaku": ["M'Baku (Marvel Cinematic Universe)", "M'Baku"],
+    "cassie": ["Cassie Lang"],
+    "joaquin": ["Falcon (Joaquin Torres)"],
+    "kate": ["Kate Bishop (Marvel Cinematic Universe)", "Kate Bishop"],
+    "kamala": ["Kamala Khan (Marvel Cinematic Universe)", "Kamala Khan"],
+    "peggy": ["Peggy Carter (Marvel Cinematic Universe)", "Peggy Carter"],
+    "mobius": ["Mobius M. Mobius (Marvel Cinematic Universe)", "Mobius M. Mobius"],
+}
+
+# 摘要接口没有缩略图 / 首图不合适的条目: 直接用 Wikipedia 文件页 320px 缩略图
+DIRECT = {
+    "namor": "https://en.wikipedia.org/wiki/Special:FilePath/Namor%20the%20Sub-Mariner.png?width=320",
+    "gambit": "https://en.wikipedia.org/wiki/Special:FilePath/Gambit%20%28X-Men%20%2797%20character%29.png?width=320",
 }
 
 
@@ -95,21 +129,35 @@ def save(url, path):
     return False
 
 
+def load_manifest():
+    p = OUT / "manifest.json"
+    if p.exists():
+        try:
+            return json.loads(p.read_text(encoding="utf-8"))
+        except Exception:
+            return {}
+    return {}
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
+    old = load_manifest()
     manifest = {}
     done = fail = 0
     for cid, titles in CHARS.items():
         f1 = OUT / f"{cid}.jpg"
         if f1.exists() and f1.stat().st_size > 800:
-            manifest[cid] = {"status": "ok", "title": "(cached)"}
+            manifest[cid] = old.get(cid) or {"status": "ok", "title": "(cached)"}
             done += 1
             continue
         src = used = None
-        for t in titles:
-            src, used = get_thumb(t)
-            if src:
-                break
+        if cid in DIRECT:
+            src, used = DIRECT[cid], "Special:FilePath"
+        else:
+            for t in titles:
+                src, used = get_thumb(t)
+                if src:
+                    break
         if not src:
             manifest[cid] = {"status": "no-thumb"}
             fail += 1

@@ -87,7 +87,7 @@ graph.nodes.forEach((n, i) => { layoutNodes[i].radius = n.radius; });
 // ---------- 入场动画: 按电影上映年份逐个浮现 (~8s 走完) ----------
 const bootT = performance.now() / 1000;
 let lastIntroFit = -10; // 绽放期相机跟随计时
-const YEAR_MIN = 2008, YEAR_MAX = 2024, INTRO_S = 8;
+const YEAR_MIN = 2008, YEAR_MAX = 2026, INTRO_S = 8;
 for (const n of graph.nodes) {
   const year = n.role === "movie"
     ? n.data.year

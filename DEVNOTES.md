@@ -3,7 +3,7 @@
 ## 一、项目是什么
 
 漫威电影宇宙关系图桌面应用（Electron + 纯 Canvas2D，零运行时依赖）。
-数据：33 部电影 · 14 个系列 · 43 位角色，共 76 节点。
+数据：34 部电影 · 14 个系列 · 70 位角色，共 104 节点。
 用户（AzarAI）的核心需求已经历多轮迭代打磨，**以下交互行为是验收标准，改动前必须保持**：
 
 1. 启动：中心绽放入场动画，节点按电影年份顺序浮现（约 8s 走完）
@@ -35,15 +35,15 @@ python -m http.server 8787   # 浏览器调试 (http://localhost:8787/index.html
 |---|---|
 | `main.js` | Electron 主进程（含单实例锁） |
 | `index.html` | CSP（`default-src 'self'`）、HUD、左下角滑条卡片、hint |
-| `js/data.js` | 33 电影 / 14 系列 / 43 角色静态数据 |
+| `js/data.js` | 34 电影 / 14 系列 / 70 角色静态数据 |
 | `js/graph2d.js` | 2D 节点构建/渲染：角色=圆形头像盘、电影=圆角矩形卡片内嵌片名 |
 | `js/layout.js` | 力导向 `Sim`：mulberry32 种子随机、`reseed(seed)`、`reset(spread)`、`warm(steps,h)`、可重入 `collide()`（含 `COLLIDE_PUSH_CAP`） |
 | `js/view.js` | 2D 视图变换（用 `window.innerWidth/innerHeight`，显式设 canvas 尺寸） |
 | `js/panel.js` | 右侧详情面板（电影用 B 站封面 + 系列色渐变兜底） |
 | `js/app.js` | 编排核心：模式状态机、确定性求解管道、滑条、拖拽、入场动画、hover 暗化 |
 | `css/style.css` | Tokyo Night 暗色样式 |
-| `tools/fetch_images.py` | 角色头像离线抓取（Wikipedia REST API，单图 320px；43 人中 41 人有图） |
-| `tools/fetch_covers.py` | B 站封面离线抓取（WBI 签名，33/33 已抓完，一般不用再跑） |
+| `tools/fetch_images.py` | 角色头像离线抓取（Wikipedia REST API，单图 320px；70 人中 67 人有图） |
+| `tools/fetch_covers.py` | B 站封面离线抓取（WBI 签名，34/34 已抓完，一般不用再跑） |
 | `tools/tune_layout.js` | 2D 布局离线调参 |
 | `assets/chars/` `assets/covers/` | 本地图片（+manifest.json），零网络 |
 
@@ -107,7 +107,7 @@ python -m http.server 8787   # 浏览器调试 (http://localhost:8787/index.html
   连线长度 1.0（REST_MUL）、向心力 0.006（CENTER_K）；范围：间距 6-48、
   斥力 0.1-6、连线 0.4-2.2、向心 0.001-0.012。
 - 节点尺寸：`0.75 + 0.55*log10(1+deg)`；电影半径=盒外接圆/2。
-- 入场：YEAR_MIN=2008 → YEAR_MAX=2024，INTRO_S=8，相机每 0.7s fitOverview。
+- 入场：YEAR_MIN=2008 → YEAR_MAX=2026，INTRO_S=8，相机每 0.7s fitOverview。
 - 重置按钮 handler 用 `Object.assign(sim.p, BASE_PARAMS)`；sliderMeta 默认值也取自
   `BASE_PARAMS`（单一来源，别在 app.js 里硬编码数字）。
 - 图片资源：`assets/chars/*_hero.jpg` 与头像逐字节相同，已删除；data.js 不再有
@@ -158,9 +158,9 @@ python -m http.server 8787   # 浏览器调试 (http://localhost:8787/index.html
 - 滑条收敛验证：跳变/拖动后 `stats().budget.target` 应在 ~1-3.5s 内变回 false
   （停滞收尾兜底 0.6s）；单项跳变实测 1.4-2.7s、极端累积序列 ≤6s。往返可逆性只在
   无死锁路径上精确（≤0.2px），死锁路径停在 ~50px 内的合法布局。
-- 三模式回归：overview=76 节点；character=聚焦角色+其出演电影（如 tony=10）；
-  chain=该系列电影（如复仇者联盟=4）；`__errs` 为空；undo 返回 overview 后
-  `visibleNodes=76`、位置与进入前一致（快照复位，实测 maxPosDelta 0）、minClear ≥ pad−1。
+- 三模式回归：overview=104 节点；character=聚焦角色+其出演电影（如 tony=10）；
+  chain=该系列电影（如复仇者联盟=5）；`__errs` 为空；undo 返回 overview 后
+  `visibleNodes=104`、位置与进入前一致（快照复位，实测 maxPosDelta 0）、minClear ≥ pad−1。
 - 浏览器 QA 陷阱：harness 会缓存 JS（先 `Network.setCacheDisabled` 再 reload）、
   窗口尺寸每次调用会重置（**用世界坐标验证拖拽，别用屏幕投影**）、
   合成 PointerEvent 需 pointerId≠1 且 isPrimary:false；新开 browser session 的窗口
